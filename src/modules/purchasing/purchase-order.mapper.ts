@@ -94,6 +94,7 @@ function base(row: OrderListRow | OrderRow) {
     id: row.id,
     code: row.code,
     supplierId: row.supplierId,
+    supplierDocNo: row.supplierDocNo,
     supplierName: row.supplier.name,
     status: row.status,
     discount: row.discount,

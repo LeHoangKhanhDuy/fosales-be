@@ -24,9 +24,26 @@ import { packSizeFor } from './purchasing.utils';
 export class PurchaseOrdersService {
   constructor(private readonly prisma: PrismaService) {}
 
+  async scanDelivery(storeId: string, code: string) {
+    const matches = await this.prisma.purchaseOrder.findMany({
+      where: {
+        storeId,
+        status: { in: ['ordered', 'partial', 'receiving'] },
+        supplierDocNo: { not: null },
+        OR: [{ supplierDocNo: code }, { code }],
+      },
+      take: 2,
+      include: orderInclude,
+    });
+    if (!matches.length) throw PurchaseErrors.notFound();
+    if (matches.length > 1) throw PurchaseErrors.deliveryConflict();
+    return toOrder(matches[0]);
+  }
+
   async list(storeId: string, query: PurchaseOrderListQueryDto) {
     const filter = {
       storeId,
+      receivingOnly: query.receivingOnly,
       keyword: query.keyword,
       supplierId: query.supplierId,
       overdue: query.overdue,
@@ -35,7 +52,7 @@ export class PurchaseOrdersService {
     };
     const [[counts], rows] = await Promise.all([
       this.prisma.$queryRaw<TabCountsRow[]>(purchaseTabCountsSql(filter, query.tab)),
-      this.prisma.$queryRaw<{ id: string }[]>(
+      this.prisma.$queryRaw<{ id: string; receivingStep: string | null }[]>(
         purchasePageSql(filter, query.tab, query.pageSize, (query.page - 1) * query.pageSize),
       ),
     ]);
@@ -49,9 +66,9 @@ export class PurchaseOrdersService {
       : [];
     const byId = new Map(orders.map((order) => [order.id, order]));
     return {
-      items: ids.flatMap((id) => {
+      items: rows.flatMap(({ id, receivingStep }) => {
         const order = byId.get(id);
-        return order ? [toOrderListItem(order)] : [];
+        return order ? [{ ...toOrderListItem(order), receivingStep }] : [];
       }),
       total,
       page: query.page,

@@ -1,6 +1,7 @@
 import { AppException } from '../../common/app-exception';
 
 export const PurchaseErrors = {
+  deliveryConflict: () => new AppException(409, 'DELIVERY_CODE_CONFLICT', 'Mã phiếu giao trùng với mã của đơn khác'),
   notFound: () => new AppException(404, 'PURCHASE_ORDER_NOT_FOUND', 'Không tìm thấy đơn đặt hàng'),
   receiptNotFound: () =>
     new AppException(404, 'GOODS_RECEIPT_NOT_FOUND', 'Không tìm thấy phiếu nhập'),

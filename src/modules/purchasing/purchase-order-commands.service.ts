@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import type { AuditAction, Prisma } from '@prisma/client';
+import { type AuditAction, Prisma } from '@prisma/client';
 import type { AuthUser } from '../../common/auth-user';
 import { nextDailyCode } from '../../common/daily-code';
 import type { ClientInfo } from '../../common/http/client-info';
@@ -103,6 +103,25 @@ export class PurchaseOrderCommandsService {
       return po;
     });
     await this.log('PURCHASE_ORDER_UPDATED', user, client, order);
+    return this.orders.get(user.storeId, id);
+  }
+
+  async bindDeliveryNote(user: AuthUser, id: string, supplierDocNo: string, client: ClientInfo) {
+    const order = await this.prisma.$transaction(async (tx) => {
+      const po = await lockOrder(tx, user.storeId, id);
+      if (!po) throw PurchaseErrors.notFound();
+      if (!['draft', 'ordered', 'partial'].includes(po.status))
+        throw PurchaseErrors.invalidStatus(po.status);
+      try {
+        await tx.purchaseOrder.update({ where: { id }, data: { supplierDocNo } });
+      } catch (error) {
+        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002')
+          throw PurchaseErrors.deliveryConflict();
+        throw error;
+      }
+      return po;
+    });
+    await this.log('PURCHASE_ORDER_UPDATED', user, client, order, { supplierDocNo });
     return this.orders.get(user.storeId, id);
   }
 
