@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional, PartialType } from '@nestjs/swagger';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
   IsArray,
@@ -83,6 +83,15 @@ export class CreatePurchaseOrderDto extends PurchaseOrderInputDto {
 }
 
 export class UpdatePurchaseOrderDto extends PartialType(PurchaseOrderInputDto) {}
+
+export class DeliveryNoteDto {
+  @ApiProperty({ example: 'PGH-MP-251125-07', maxLength: 50 })
+  @Transform(({ value }) => typeof value === 'string' ? value.trim() : value)
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(50)
+  supplierDocNo!: string;
+}
 
 export class CancelPurchaseOrderDto {
   @ApiProperty({ example: 'Nhà cung cấp hết hàng', maxLength: 200 })

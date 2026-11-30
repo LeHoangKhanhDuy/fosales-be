@@ -449,6 +449,7 @@ model SupplierPayment {
 }
 
 model PurchaseOrder {
+  supplierDocNo String? @map("supplier_doc_no") @db.VarChar(50)
   id           String              @id @default(uuid()) @db.Uuid
   code         String              @unique @db.VarChar(20)
   storeId      String              @map("store_id") @db.Uuid
@@ -476,6 +477,7 @@ model PurchaseOrder {
   @@index([storeId, createdAt])
   @@index([supplierId, createdAt])
   @@map("purchase_orders")
+  @@unique([storeId, supplierDocNo])
 }
 
 model PurchaseOrderItem {

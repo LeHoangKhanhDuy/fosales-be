@@ -54,6 +54,12 @@ class RangeQueryDto extends PageDto {
 }
 
 export class PurchaseOrderListQueryDto extends RangeQueryDto {
+  @ApiPropertyOptional({ description: 'Chỉ đơn có phiên tiếp nhận hoặc đã lập phiếu nhập' })
+  @IsOptional()
+  @QueryBoolean(false)
+  @IsBoolean()
+  receivingOnly: boolean = false;
+
   @ApiPropertyOptional({ enum: PURCHASE_TABS, default: 'open' })
   @IsOptional()
   @IsIn(PURCHASE_TABS, { message: 'Tab không hợp lệ' })
