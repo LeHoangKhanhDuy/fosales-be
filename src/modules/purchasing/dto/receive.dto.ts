@@ -13,10 +13,13 @@ import {
   IsUUID,
   Max,
   MaxLength,
+  Matches,
   Min,
   ValidateNested,
 } from 'class-validator';
 import { NullableText, TrimName } from '../../catalog/dto/shared';
+
+import { DAMAGE_IMAGE_URL } from './damage-image';
 
 const QTY_MAX = 1_000_000;
 
@@ -62,6 +65,13 @@ export class ReceiveLineDto {
   @Min(0, { message: 'Số lượng hỏng không được âm' })
   @Max(QTY_MAX, { message: 'Số lượng hỏng quá lớn' })
   damagedQty!: number;
+
+  @ApiPropertyOptional({ type: String, description: 'URL ảnh hàng lỗi do API upload trả về' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(2048)
+  @Matches(DAMAGE_IMAGE_URL, { message: 'Đường dẫn ảnh hàng lỗi không hợp lệ' })
+  damageImageUrl?: string;
 
   @ApiProperty({ example: 7200 })
   @IsInt({ message: 'Giá nhập phải là số nguyên' })

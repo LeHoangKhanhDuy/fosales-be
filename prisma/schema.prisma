@@ -562,6 +562,7 @@ model GoodsReceiptLine {
   scannedQty  Int          @map("scanned_qty")
   acceptedQty Int          @map("accepted_qty")
   damagedQty  Int          @map("damaged_qty")
+  damageImageUrl String?   @map("damage_image_url") @db.VarChar(2048)
   returnedQty Int          @default(0) @map("returned_qty")
   unitCost    Int          @map("unit_cost")
   extra       Boolean      @default(false)

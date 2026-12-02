@@ -186,6 +186,31 @@ it('lọc danh sách tiếp nhận trước khi phân trang và giữ bước đ
   expect((await manager.call('get', `/purchase-orders/receiving/scan/${code}`)).status).toBe(404);
 });
 
+it('giữ ảnh hàng lỗi trên đúng dòng khi mở lại bản nháp và phiếu nhập', async () => {
+  const product = await createProduct();
+  const other = await createProduct();
+  const order = await createOrder([product, other].map(({ id }) => ({
+    productId: id, orderedQty: 2, unitCost: 5000,
+  })), { place: true });
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+  const uploaded = await manager.upload('/uploads/images', png, 'damage.png');
+  expect(uploaded.status).toBe(201);
+  const damageImageUrl = uploaded.body.url as string;
+  const lines = [line(product.id, 2, { damagedQty: 1, damageImageUrl }), line(other.id, 2)];
+  const draftPath = '/purchase-orders/' + order.id + '/receiving';
+  const saved = await manager.call('put', draftPath, { ...draft(product.id), lines });
+  expect(saved.status).toBe(200);
+  const resumed = await manager.call('get', '/purchase-orders/' + order.id);
+  expect(resumed.body.draftReceipt.lines).toEqual(lines);
+  const result = await receive(order.id, lines, { approvedBy: 'Quản lý' });
+  expect(result.status).toBe(201);
+  const detail = await manager.call('get', '/goods-receipts/' + result.body.receipt.id);
+  expect(detail.body.lines).toEqual([
+    expect.objectContaining({ productId: product.id, damageImageUrl, damagedQty: 1, acceptedQty: 1 }),
+    expect.objectContaining({ productId: other.id, damageImageUrl: null, acceptedQty: 2 }),
+  ]);
+});
+
 describe('Quyền', () => {
   it('cashier → 403', async () => {
     expect((await cashier.call('get', '/purchase-orders')).status).toBe(403);

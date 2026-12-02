@@ -201,6 +201,7 @@ export class ReceivingService {
               scannedQty: line.scannedQty,
               acceptedQty: line.acceptedQty,
               damagedQty: line.damagedQty,
+              damageImageUrl: line.damageImageUrl ?? null,
               returnedQty: line.returnedQty,
               unitCost: line.unitCost,
               extra: line.extra,

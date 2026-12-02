@@ -31,6 +31,7 @@ export class GoodsReceiptLineDto extends ItemProductDto {
   @ApiProperty({ example: 96 }) scannedQty!: number;
   @ApiProperty({ example: 94 }) acceptedQty!: number;
   @ApiProperty({ example: 2 }) damagedQty!: number;
+  @ApiProperty({ type: String, nullable: true }) damageImageUrl!: string | null;
   @ApiProperty({ example: 0 }) returnedQty!: number;
   @ApiProperty({ example: 7200 }) unitCost!: number;
   @ApiProperty() extra!: boolean;

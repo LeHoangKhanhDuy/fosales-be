@@ -80,6 +80,7 @@ export const toReceipt = (row: ReceiptRow) => ({
     scannedQty: line.scannedQty,
     acceptedQty: line.acceptedQty,
     damagedQty: line.damagedQty,
+    damageImageUrl: line.damageImageUrl,
     returnedQty: line.returnedQty,
     unitCost: line.unitCost,
     extra: line.extra,
