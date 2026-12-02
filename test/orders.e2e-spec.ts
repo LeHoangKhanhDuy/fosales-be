@@ -499,6 +499,17 @@ describe('Trả hàng', () => {
 });
 
 describe('Đọc dữ liệu', () => {
+  it.each([
+    ['day', '2024-02-28T17:00:00.000Z', '2024-02-29T17:00:00.000Z'],
+    ['month', '2024-01-31T17:00:00.000Z', '2024-02-29T17:00:00.000Z'],
+    ['quarter', '2023-12-31T17:00:00.000Z', '2024-03-31T17:00:00.000Z'],
+    ['year', '2023-12-31T17:00:00.000Z', '2024-12-31T17:00:00.000Z'],
+  ])('doanh thu theo kỳ %s dùng ranh giới ngày Việt Nam', async (period, from, to) => {
+    const report = await manager.call('get', `/statistics/revenue?period=${period}&date=2024-02-29`);
+    expect(report.status).toBe(200);
+    expect(report.body).toMatchObject({ period, from, to, revenue: 0 });
+  });
+
   it('receipt, lookup, list, stats, today, phạm vi cửa hàng, đơn của khách', async () => {
     const res = await place({ items: [{ productId: pA, quantity: 1 }], customerId });
     const id = res.body.id;
