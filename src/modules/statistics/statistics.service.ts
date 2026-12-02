@@ -22,7 +22,7 @@ export class StatisticsService {
       AND o.status IN ('completed','partially_refunded','refunded')
       ${storeId ? Prisma.sql`AND o.store_id = ${storeId}::uuid` : Prisma.empty}
       ${query.channel ? Prisma.sql`AND o.channel = ${query.channel}` : Prisma.empty}`;
-    const [buckets, products, stores, previous] = await this.prisma.$transaction(
+    const [buckets, products, stores, previous, paymentMethods] = await this.prisma.$transaction(
       [
         this.prisma.$queryRaw`WITH sales AS (
         SELECT o.*, o.created_at + interval '7 hours' AS local_time,
@@ -51,10 +51,31 @@ export class StatisticsService {
         COALESCE(SUM(o.total-o.refunded_total),0)::float8 AS revenue,
         COUNT(*) FILTER (WHERE o.status <> 'refunded')::int AS orders
         FROM orders o WHERE ${scope(new Date(2 * from.getTime() - end.getTime()), from)}`,
+        this.prisma.$queryRaw<{ method: string; revenue: number }[]>`
+          WITH scoped_orders AS (
+            SELECT o.id, COALESCE((
+              SELECT SUM(r.cash_refund) FROM return_receipts r WHERE r.order_id = o.id
+            ), 0) AS refunded
+            FROM orders o WHERE ${scope(from, end)}
+          ), paid AS (
+            SELECT o.id, o.refunded, p.method, SUM(p.amount)::numeric AS amount
+            FROM scoped_orders o JOIN order_payments p ON p.order_id = o.id
+            WHERE p.status = 'confirmed' AND p.method IN ('cash', 'transfer', 'card', 'ewallet')
+            GROUP BY o.id, o.refunded, p.method
+          ), shares AS (
+            SELECT *, SUM(amount) OVER (PARTITION BY id) AS total,
+              SUM(amount) OVER (PARTITION BY id ORDER BY method) AS cumulative
+            FROM paid WHERE amount > 0
+          )
+          SELECT method::text AS method, SUM(
+            ROUND(GREATEST(total - refunded, 0) * cumulative / total)
+            - ROUND(GREATEST(total - refunded, 0) * (cumulative - amount) / total)
+          )::float8 AS revenue
+          FROM shares GROUP BY method`,
       ],
       { isolationLevel: 'RepeatableRead' },
     );
-    return { from, to: end, buckets, products, stores, previous: previous[0] };
+    return { from, to: end, buckets, products, stores, paymentMethods, previous: previous[0] };
   }
 
   private bounds({ period, date = vnDay(new Date()) }: RevenueQueryDto) {
