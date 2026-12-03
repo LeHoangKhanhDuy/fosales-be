@@ -254,7 +254,9 @@ export class OrdersService {
   }
 
   private toReturn(row: ReturnRow) {
+    const restocked = row.lines.filter((line) => line.restock).length;
     return {
+      restockStatus: !row.lines.length ? null : !restocked ? 'none' : restocked === row.lines.length ? 'all' : 'partial',
       id: row.id,
       code: row.code,
       orderId: row.order.id,

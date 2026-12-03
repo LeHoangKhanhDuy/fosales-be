@@ -27,15 +27,18 @@ const signIn = async (role: 'manager' | 'cashier') => {
   return client;
 };
 
+const productBody = () => ({
+  name: `${data.run} Sản phẩm ${randomInt(1000)}`,
+  categoryId,
+  unitId,
+  price: 10000,
+  costPrice: 7000,
+  barcode: ean13(),
+  image: '/api/uploads/files/product.webp',
+});
+
 const createProduct = async (fields: Record<string, unknown> = {}) => {
-  const res = await manager.call('post', '/products', {
-    name: `${data.run} Sản phẩm ${randomInt(1000)}`,
-    categoryId,
-    unitId,
-    price: 10000,
-    costPrice: 7000,
-    ...fields,
-  });
+  const res = await manager.call('post', '/products', { ...productBody(), ...fields });
   expect(res.status).toBe(201);
   return res.body as { id: string; sku: string; stock: number; [key: string]: unknown };
 };
@@ -57,6 +60,19 @@ afterAll(async () => {
 });
 
 describe('Tạo sản phẩm', () => {
+  it.each(['barcode', 'costPrice', 'image'])('từ chối %s bị thiếu, null hoặc rỗng', async (field) => {
+    for (const value of [undefined, null, '']) {
+      const response = await manager.call('post', '/products', { ...productBody(), [field]: value });
+      expect(response.status).toBe(400);
+    }
+  });
+
+  it('lưu giá vốn bằng 0', async () => {
+    const product = await createProduct({ costPrice: 0 });
+    expect(product.costPrice).toBe(0);
+    expect((await manager.call('get', `/products/${product.id}`)).body.costPrice).toBe(0);
+  });
+
   it('tự sinh SKU, ghi tồn đầu kỳ và movement initial', async () => {
     const product = await createProduct({ initialStock: 48 });
     expect(product.sku).toMatch(/^SP\d{4,}$/);
@@ -85,6 +101,7 @@ describe('Tạo sản phẩm', () => {
     const first = await createProduct({ sku });
     expect(first.sku).toBe(sku.toUpperCase());
     const duplicate = await manager.call('post', '/products', {
+      ...productBody(),
       name: `${data.run} X`,
       sku: sku.toUpperCase(),
       categoryId,
@@ -106,6 +123,7 @@ describe('Tạo sản phẩm', () => {
     const wrongDigit = barcode.slice(0, 12) + ((Number(barcode[12]) + 1) % 10);
     const post = (fields: Record<string, unknown>) =>
       manager.call('post', '/products', {
+        ...productBody(),
         name: `${data.run} Y`,
         categoryId,
         unitId,
