@@ -27,6 +27,11 @@ const input = (name: string, fields: Record<string, unknown> = {}) => ({
   name: `${data.run} ${name}`,
   contact: 'Anh Tuấn',
   phone: phone(),
+  email: 'order@example.com',
+  taxCode: taxCode(),
+  bankName: 'Vietcombank',
+  bankAccount: '0071000123456',
+  bankHolder: 'CONG TY MINH PHAT',
   address: '128 Cộng Hòa, Q. Tân Bình',
   categoryIds: [categoryId],
   paymentTermDays: 15,
@@ -81,23 +86,35 @@ describe('Tạo và sửa nhà cung cấp', () => {
   it('tự sinh mã NCC, chuẩn hóa dữ liệu', async () => {
     const next = (await manager.call('get', '/suppliers/next-code')).body.code;
     expect(next).toMatch(/^NCC\d{3,}$/);
+    const tax = taxCode();
     const supplier = await createSupplier('Minh Phát', {
       phone: `+84 ${phone().slice(1)}`,
       email: ' Order@MinhPhat.VN ',
       bankHolder: 'cong ty minh phat',
-      taxCode: '',
+      taxCode: tax,
     });
     expect(supplier.code).toMatch(/^NCC\d{3,}$/);
     expect(supplier).toMatchObject({
       email: 'order@minhphat.vn',
       bankHolder: 'CONG TY MINH PHAT',
-      taxCode: null,
+      taxCode: tax,
       categoryIds: [categoryId],
       status: 'active',
       summary: { purchased: 0, paid: 0, debt: 0, overdue: 0, orderCount: 0, nextDueAt: null },
     });
     expect((supplier as unknown as { phone: string }).phone).toMatch(/^0\d{9}$/);
   });
+
+  it.each(['taxCode', 'email', 'categoryIds', 'bankName', 'bankAccount', 'bankHolder'])(
+    'bắt buộc %s khi tạo mới',
+    async (field) => {
+      for (const value of [undefined, null, field === 'categoryIds' ? [] : '   ']) {
+        const res = await manager.call('post', '/suppliers', input('Thiếu thông tin', { [field]: value }));
+        expect(res.status).toBe(400);
+        expect(res.body.code).toBe('VALIDATION_ERROR');
+      }
+    },
+  );
 
   it('báo trùng mã, tên không dấu, SĐT, MST và danh mục sai', async () => {
     const tax = taxCode();
@@ -119,6 +136,20 @@ describe('Tạo và sửa nhà cung cấp', () => {
     );
     expect((await post({ phone: '12345' })).body.code).toBe('VALIDATION_ERROR');
     expect((await post({ taxCode: '12345' })).status).toBe(400);
+  });
+
+  it('chặn xóa thông tin bắt buộc và yêu cầu bổ sung hồ sơ cũ khi sửa', async () => {
+    const supplier = await createSupplier('Kiểm tra cập nhật');
+    const patch = (fields: Record<string, unknown>) => manager.call('patch', `/suppliers/${supplier.id}`, fields);
+    for (const field of ['taxCode', 'email', 'bankName', 'bankAccount', 'bankHolder', 'categoryIds']) {
+      for (const value of [null, field === 'categoryIds' ? [] : '   ']) {
+        expect((await patch({ [field]: value })).status).toBe(400);
+      }
+    }
+    await data.prisma.supplier.update({ where: { id: supplier.id }, data: { bankName: null, categories: { deleteMany: {} } } });
+    expect((await patch({ contact: 'Chị Mai' })).status).toBe(400);
+    expect((await patch({ bankName: 'VCB' })).status).toBe(400);
+    expect((await patch({ bankName: 'VCB', categoryIds: [categoryId] })).status).toBe(200);
   });
 
   it('sửa một phần và thay danh mục', async () => {
