@@ -63,7 +63,12 @@ const returnInclude = {
   store: { select: storeSelect },
   lines: {
     include: {
-      orderLine: { select: { name: true, sku: true, unit: true, price: true, lineNo: true } },
+      orderLine: {
+        select: {
+          name: true, sku: true, barcode: true, categoryId: true, unit: true, price: true, lineNo: true,
+          product: { select: { image: true } },
+        },
+      },
     },
   },
 } satisfies Prisma.ReturnReceiptInclude;
@@ -275,6 +280,9 @@ export class OrdersService {
           productId: line.productId,
           name: line.orderLine.name,
           sku: line.orderLine.sku,
+          barcode: line.orderLine.barcode,
+          image: line.orderLine.product.image,
+          categoryId: line.orderLine.categoryId,
           unit: line.orderLine.unit,
           price: line.orderLine.price,
           quantity: line.quantity,
