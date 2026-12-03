@@ -1,8 +1,8 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsBoolean, IsNotEmpty, IsOptional, IsString, Matches, MaxLength } from 'class-validator';
 
-const STRONG_PASSWORD = /^(?=.*\p{L})(?=.*\d)[\s\S]{8,128}$/u;
-const STRONG_PASSWORD_MESSAGE = 'Mật khẩu mới phải có từ 8 ký tự, gồm cả chữ và số';
+export const STRONG_PASSWORD = /^(?=.*\p{L})(?=.*\d)[\s\S]{8,128}$/u;
+export const STRONG_PASSWORD_MESSAGE = 'Mật khẩu mới phải có từ 8 ký tự, gồm cả chữ và số';
 
 export class LoginDto {
   @ApiProperty({ example: 'admin', description: 'Tên đăng nhập hoặc số điện thoại' })
