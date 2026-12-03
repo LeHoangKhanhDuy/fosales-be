@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { randomInt, randomUUID } from 'node:crypto';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { StockLedger } from '../src/modules/stock/stock-ledger.service';
 import { createTestApp, TestClient, TestData } from './support';
@@ -41,6 +41,8 @@ const createProduct = async (name: string, costPrice: number, initialStock: numb
     categoryId,
     unitId,
     price: costPrice * 2,
+    barcode: String(randomInt(100000000000, 1000000000000)),
+    image: '/api/uploads/files/product.webp',
     costPrice,
     initialStock,
   });

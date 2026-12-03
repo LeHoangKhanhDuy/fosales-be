@@ -31,6 +31,7 @@ import { parseIdempotencyKey } from '../idempotency/idempotency.service';
 import {
   CancelPurchaseOrderDto,
   CreatePurchaseOrderDto,
+  DeliveryNoteDto,
   UpdatePurchaseOrderDto,
 } from './dto/purchase-order.dto';
 import { PurchaseOrderListQueryDto, SuggestionQueryDto } from './dto/purchase-query.dto';
@@ -79,6 +80,20 @@ export class PurchaseOrdersController {
   @ApiOkResponse({ type: [SuggestionDto] })
   suggestions(@CurrentUser() user: AuthUser, @Query() query: SuggestionQueryDto) {
     return this.orders.suggestions(user.storeId, query);
+  }
+
+  @Get('receiving/scan/:code')
+  @ApiOkResponse({ type: PurchaseOrderDto })
+  @ApiErrors(404, 409)
+  scanDelivery(@CurrentUser() user: AuthUser, @Param('code') code: string) {
+    return this.orders.scanDelivery(user.storeId, code.trim());
+  }
+
+  @Put(':id/delivery-note')
+  @ApiOkResponse({ type: PurchaseOrderDto })
+  @ApiErrors(400, 404, 409)
+  bindDeliveryNote(@CurrentUser() user: AuthUser, @orderId() id: string, @Body() dto: DeliveryNoteDto, @Client() client: ClientInfo) {
+    return this.commands.bindDeliveryNote(user, id, dto.supplierDocNo, client);
   }
 
   @Get(':id')

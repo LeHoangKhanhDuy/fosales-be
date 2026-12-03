@@ -2,6 +2,7 @@ import { ApiProperty, ApiPropertyOptional, PartialType } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import {
   ArrayMaxSize,
+  ArrayMinSize,
   IsArray,
   IsEmail,
   IsIn,
@@ -83,12 +84,12 @@ export class CreateSupplierDto {
   @Matches(/^0\d{9}$/, { message: 'Số điện thoại gồm 10 số, bắt đầu bằng 0' })
   phone!: string;
 
-  @ApiPropertyOptional({ example: 'order@minhphat.vn', nullable: true })
-  @IsOptional()
+  @ApiProperty({ example: 'order@minhphat.vn' })
+  @IsNotEmpty({ message: 'Vui lòng nhập email đặt hàng' })
   @LowerOrNull()
   @IsEmail({}, { message: 'Email không hợp lệ' })
   @MaxLength(150, { message: 'Email quá dài' })
-  email?: string | null;
+  email!: string;
 
   @ApiProperty({ example: '128 Cộng Hòa, P.4, Q. Tân Bình, TP.HCM' })
   @TrimName()
@@ -97,19 +98,19 @@ export class CreateSupplierDto {
   @MaxLength(255, { message: 'Địa chỉ tối đa 255 ký tự' })
   address!: string;
 
-  @ApiPropertyOptional({ example: '0312456789', nullable: true })
-  @IsOptional()
+  @ApiProperty({ example: '0312456789' })
+  @IsNotEmpty({ message: 'Vui lòng nhập mã số thuế' })
   @DigitsOrNull()
   @Matches(/^(\d{10}|\d{13})$/, { message: 'Mã số thuế gồm 10 hoặc 13 chữ số' })
-  taxCode?: string | null;
+  taxCode!: string;
 
-  @ApiPropertyOptional({ type: [String], format: 'uuid' })
-  @IsOptional()
+  @ApiProperty({ type: [String], format: 'uuid', minItems: 1, maxItems: 50 })
   @Unique()
   @IsArray({ message: 'Danh mục cung cấp không hợp lệ' })
+  @ArrayMinSize(1, { message: 'Vui lòng chọn ít nhất một nhóm hàng cung cấp' })
   @ArrayMaxSize(50, { message: 'Tối đa 50 danh mục' })
   @IsUUID('all', { each: true, message: 'Danh mục cung cấp không hợp lệ' })
-  categoryIds?: string[];
+  categoryIds!: string[];
 
   @ApiPropertyOptional({ example: 15, default: 15 })
   @IsOptional()
@@ -118,25 +119,25 @@ export class CreateSupplierDto {
   @Max(365, { message: 'Kỳ hạn thanh toán tối đa 365 ngày' })
   paymentTermDays?: number;
 
-  @ApiPropertyOptional({ example: 'Vietcombank', nullable: true })
-  @IsOptional()
+  @ApiProperty({ example: 'Vietcombank' })
+  @IsNotEmpty({ message: 'Vui lòng nhập ngân hàng' })
   @NullableText()
   @IsString()
   @MaxLength(100, { message: 'Tên ngân hàng tối đa 100 ký tự' })
-  bankName?: string | null;
+  bankName!: string;
 
-  @ApiPropertyOptional({ example: '0071000123456', nullable: true })
-  @IsOptional()
+  @ApiProperty({ example: '0071000123456' })
+  @IsNotEmpty({ message: 'Vui lòng nhập số tài khoản' })
   @DigitsOrNull()
   @Matches(/^\d{6,19}$/, { message: 'Số tài khoản gồm 6–19 chữ số' })
-  bankAccount?: string | null;
+  bankAccount!: string;
 
-  @ApiPropertyOptional({ example: 'CONG TY TNHH PHAN PHOI MINH PHAT', nullable: true })
-  @IsOptional()
+  @ApiProperty({ example: 'CONG TY TNHH PHAN PHOI MINH PHAT' })
+  @IsNotEmpty({ message: 'Vui lòng nhập chủ tài khoản' })
   @UpperOrNull()
   @IsString()
   @MaxLength(100, { message: 'Chủ tài khoản tối đa 100 ký tự' })
-  bankHolder?: string | null;
+  bankHolder!: string;
 
   @ApiPropertyOptional({ nullable: true, maxLength: 500 })
   @IsOptional()
@@ -163,7 +164,7 @@ export class CreateSupplierDto {
   suspendedUntil?: string | null;
 }
 
-export class UpdateSupplierDto extends PartialType(CreateSupplierDto) {}
+export class UpdateSupplierDto extends PartialType(CreateSupplierDto, { skipNullProperties: false }) {}
 
 export class CreateSupplierPaymentDto {
   @ApiProperty({ example: 5000000, maximum: MAX_PAYMENT })

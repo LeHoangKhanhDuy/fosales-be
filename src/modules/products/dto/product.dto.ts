@@ -48,12 +48,12 @@ export class CreateProductDto {
   @Matches(SKU_PATTERN, { message: 'SKU gồm 2–32 ký tự chữ, số, dấu gạch hoặc dấu chấm' })
   sku?: string;
 
-  @ApiPropertyOptional({ example: '8934588104114', nullable: true })
-  @IsOptional()
+  @ApiProperty({ example: '8934588104114' })
+  @IsNotEmpty({ message: 'Vui lòng nhập mã vạch' })
   @TrimOrNull()
   @IsString({ message: 'Mã vạch không hợp lệ' })
   @MaxLength(14, { message: 'Mã vạch không hợp lệ' })
-  barcode?: string | null;
+  barcode!: string;
 
   @ApiProperty({ format: 'uuid' })
   @IsUUID('all', { message: 'Vui lòng chọn danh mục' })
@@ -75,12 +75,12 @@ export class CreateProductDto {
   @Max(PRICE_MAX, { message: 'Giá gốc quá lớn' })
   originalPrice?: number | null;
 
-  @ApiPropertyOptional({ example: 4200, nullable: true })
-  @IsOptional()
+  @ApiProperty({ example: 4200 })
+  @IsNotEmpty({ message: 'Vui lòng nhập giá vốn' })
   @IsInt({ message: 'Giá vốn phải là số nguyên' })
   @Min(0, { message: 'Giá vốn không được âm' })
   @Max(PRICE_MAX, { message: 'Giá vốn quá lớn' })
-  costPrice?: number | null;
+  costPrice!: number;
 
   @ApiPropertyOptional({ example: 10, default: 10 })
   @IsOptional()
@@ -96,12 +96,12 @@ export class CreateProductDto {
   @Max(STOCK_MAX, { message: 'Tồn kho quá lớn' })
   initialStock?: number;
 
-  @ApiPropertyOptional({ example: '/api/uploads/files/7d1c….webp', nullable: true })
-  @IsOptional()
+  @ApiProperty({ example: '/api/uploads/files/7d1c….webp' })
+  @IsNotEmpty({ message: 'Vui lòng thêm hình ảnh sản phẩm' })
   @TrimOrNull()
   @Matches(IMAGE_URL, { message: 'Ảnh không hợp lệ' })
   @MaxLength(500, { message: 'Đường dẫn ảnh quá dài' })
-  image?: string | null;
+  image!: string;
 
   @ApiPropertyOptional({ enum: IMAGE_FITS, default: 'auto' })
   @IsOptional()

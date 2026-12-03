@@ -49,7 +49,7 @@ export class ProductCommandsService {
       .$transaction(async (tx) => {
         await this.assertReferences(tx, dto.categoryId, dto.unitId);
         const sku = requestedSku || (await this.nextSku(tx));
-        const barcode = dto.barcode ?? null;
+        const barcode = dto.barcode;
         const product = await tx.product.create({
           data: {
             ...fields,

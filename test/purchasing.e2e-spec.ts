@@ -75,6 +75,24 @@ const createProduct = async (name?: string, costPrice: number | null = null, sto
 const stockOf = async (productId: string) =>
   (await data.prisma.productStock.findFirstOrThrow({ where: { productId } })).quantity;
 
+it('chỉ mở đơn nhận hàng khi quét đúng mã đã liên kết', async () => {
+  const items = [{ productId: products[0].id, orderedQty: 1, unitCost: 1000 }];
+  const order = await createOrder(items, { place: true });
+  const other = await createOrder(items, { place: true });
+  const supplierDocNo = 'PGH-' + randomUUID();
+  const scan = (code: string) => manager.call('get', '/purchase-orders/receiving/scan/' + code);
+  const bind = (id: string) => manager.call('put', '/purchase-orders/' + id + '/delivery-note', { supplierDocNo });
+  expect((await scan(order.code)).status).toBe(404);
+  expect((await bind(order.id)).status).toBe(200);
+  expect((await bind(other.id)).status).toBe(409);
+  expect((await scan(supplierDocNo.slice(0, -1))).status).toBe(404);
+  for (const code of [supplierDocNo, order.code]) {
+    const found = await scan(code);
+    expect(found.status).toBe(200);
+    expect(found.body).toMatchObject({ id: order.id, supplierDocNo, items: [items[0]] });
+  }
+});
+
 const createOrder = async (
   items: { productId: string; orderedQty: number; unitCost: number }[],
   fields: Record<string, unknown> = {},
@@ -145,6 +163,52 @@ beforeAll(async () => {
 afterAll(async () => {
   await data?.cleanup();
   await app?.close();
+});
+
+it('lọc danh sách tiếp nhận trước khi phân trang và giữ bước đã lưu đến khi nhập đủ', async () => {
+  const product = await createProduct();
+  const order = await createOrder([{ productId: product.id, orderedQty: 2, unitCost: 5000 }], { place: true });
+  const code = 'PGH-' + randomUUID();
+  const queue = async () => (await manager.call('get',
+    `/purchase-orders?receivingOnly=true&tab=all&keyword=${order.code}&pageSize=1`)).body;
+  expect(await queue()).toMatchObject({ total: 0, items: [], tabCounts: { all: 0 } });
+  expect((await manager.call('put', `/purchase-orders/${order.id}/delivery-note`, { supplierDocNo: code })).status).toBe(200);
+  expect((await manager.call('get', `/purchase-orders/receiving/scan/${code}`)).body.id).toBe(order.id);
+  const url = `/purchase-orders/${order.id}/receiving`;
+  const initial = { ...draft(product.id), step: 'check-in' };
+  expect((await manager.call('put', url, initial, { headers: { 'If-Match': '0' } })).body.version).toBe(1);
+  expect(await queue()).toMatchObject({ total: 1, items: [{ id: order.id, receivingStep: 'check-in' }] });
+  expect((await manager.call('put', url, draft(product.id, 1), { headers: { 'If-Match': '1' } })).body.version).toBe(2);
+  expect(await queue()).toMatchObject({ items: [{ receivingStep: 'count' }] });
+  expect((await manager.call('get', `/purchase-orders/${order.id}`)).body.draftReceipt.lines[0].scannedQty).toBe(1);
+  expect((await receive(order.id, [line(product.id, 2)])).body.order.status).toBe('completed');
+  expect(await queue()).toMatchObject({ total: 1, items: [{ status: 'completed', receivingStep: null }] });
+  expect((await manager.call('get', `/purchase-orders/receiving/scan/${code}`)).status).toBe(404);
+});
+
+it('giữ ảnh hàng lỗi trên đúng dòng khi mở lại bản nháp và phiếu nhập', async () => {
+  const product = await createProduct();
+  const other = await createProduct();
+  const order = await createOrder([product, other].map(({ id }) => ({
+    productId: id, orderedQty: 2, unitCost: 5000,
+  })), { place: true });
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+  const uploaded = await manager.upload('/uploads/images', png, 'damage.png');
+  expect(uploaded.status).toBe(201);
+  const damageImageUrl = uploaded.body.url as string;
+  const lines = [line(product.id, 2, { damagedQty: 1, damageImageUrl }), line(other.id, 2)];
+  const draftPath = '/purchase-orders/' + order.id + '/receiving';
+  const saved = await manager.call('put', draftPath, { ...draft(product.id), lines });
+  expect(saved.status).toBe(200);
+  const resumed = await manager.call('get', '/purchase-orders/' + order.id);
+  expect(resumed.body.draftReceipt.lines).toEqual(lines);
+  const result = await receive(order.id, lines, { approvedBy: 'Quản lý' });
+  expect(result.status).toBe(201);
+  const detail = await manager.call('get', '/goods-receipts/' + result.body.receipt.id);
+  expect(detail.body.lines).toEqual([
+    expect.objectContaining({ productId: product.id, damageImageUrl, damagedQty: 1, acceptedQty: 1 }),
+    expect.objectContaining({ productId: other.id, damageImageUrl: null, acceptedQty: 2 }),
+  ]);
 });
 
 describe('Quyền', () => {

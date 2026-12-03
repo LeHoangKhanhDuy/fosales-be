@@ -1,9 +1,12 @@
 import { z } from 'zod';
 import { PurchaseErrors } from '../purchasing.errors';
 
+import { DAMAGE_IMAGE_URL } from './damage-image';
+
 const line = z
   .object({
     productId: z.string().uuid(),
+    damageImageUrl: z.string().max(2048).regex(DAMAGE_IMAGE_URL).optional(),
     scannedQty: z.number().int().min(0).max(1_000_000),
     damagedQty: z.number().int().min(0).max(1_000_000),
   })

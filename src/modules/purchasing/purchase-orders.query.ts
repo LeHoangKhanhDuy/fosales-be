@@ -7,6 +7,7 @@ import { vnToday } from './purchasing.utils';
 
 export interface PurchaseFilter {
   storeId: string;
+  receivingOnly?: boolean;
   keyword?: string;
   supplierId?: string;
   overdue?: boolean;
@@ -47,6 +48,11 @@ const overdueSql = () =>
 
 function where(filter: PurchaseFilter) {
   const conditions = [Prisma.sql`po.store_id = ${filter.storeId}::uuid`];
+  if (filter.receivingOnly) {
+    conditions.push(Prisma.sql`(po.status = 'receiving' OR EXISTS (
+      SELECT 1 FROM goods_receipts r WHERE r.po_id = po.id
+    ))`);
+  }
   if (filter.supplierId) conditions.push(Prisma.sql`po.supplier_id = ${filter.supplierId}::uuid`);
   if (filter.overdue) conditions.push(overdueSql());
   if (filter.from) conditions.push(Prisma.sql`po.created_at >= ${new Date(filter.from)}`);
@@ -72,7 +78,8 @@ export const purchasePageSql = (
   skip: number,
 ) =>
   Prisma.sql`
-    SELECT po.id FROM purchase_orders po
+    SELECT po.id, rs.data->>'step' AS "receivingStep" FROM purchase_orders po
+    LEFT JOIN receiving_sessions rs ON rs.po_id = po.id
     WHERE ${where(filter)} AND ${TABS[tab]}
     ORDER BY ${tab === 'open' ? Prisma.sql`po.expected_date ASC, po.created_at ASC` : Prisma.sql`po.created_at DESC`}, po.id
     LIMIT ${take} OFFSET ${skip}`;

@@ -61,6 +61,9 @@ export class ReceivingService {
         include: { startedBy: { select: { name: true } } },
       });
       if (!session) {
+        if (expectedVersion !== undefined && expectedVersion !== 0) {
+          throw PurchaseErrors.receivingConflict(0);
+        }
         await tx.receivingSession.create({ data: { poId: id, data, startedById: user.id } });
         if (po.status !== 'receiving') {
           await tx.purchaseOrder.update({ where: { id }, data: { status: 'receiving' } });
@@ -198,6 +201,7 @@ export class ReceivingService {
               scannedQty: line.scannedQty,
               acceptedQty: line.acceptedQty,
               damagedQty: line.damagedQty,
+              damageImageUrl: line.damageImageUrl ?? null,
               returnedQty: line.returnedQty,
               unitCost: line.unitCost,
               extra: line.extra,

@@ -31,6 +31,7 @@ export class GoodsReceiptLineDto extends ItemProductDto {
   @ApiProperty({ example: 96 }) scannedQty!: number;
   @ApiProperty({ example: 94 }) acceptedQty!: number;
   @ApiProperty({ example: 2 }) damagedQty!: number;
+  @ApiProperty({ type: String, nullable: true }) damageImageUrl!: string | null;
   @ApiProperty({ example: 0 }) returnedQty!: number;
   @ApiProperty({ example: 7200 }) unitCost!: number;
   @ApiProperty() extra!: boolean;
@@ -103,6 +104,7 @@ class HistoryDto {
 }
 
 export class PurchaseOrderListItemDto {
+  @ApiProperty({ type: String, nullable: true }) supplierDocNo!: string | null;
   @ApiProperty({ format: 'uuid' }) id!: string;
   @ApiProperty({ example: 'DH261125-0001' }) code!: string;
   @ApiProperty({ format: 'uuid' }) supplierId!: string;
@@ -119,6 +121,7 @@ export class PurchaseOrderListItemDto {
   @ApiProperty({ type: String, format: 'date-time', nullable: true }) cancelledAt!: Date | null;
   @ApiProperty({ type: TotalsDto }) totals!: TotalsDto;
   @ApiProperty() overdue!: boolean;
+  @ApiPropertyOptional({ enum: ['check-in', 'count', 'review'], nullable: true }) receivingStep?: string | null;
   @ApiProperty({ type: String, nullable: true }) receivingBy!: string | null;
 }
 
