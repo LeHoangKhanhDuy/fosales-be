@@ -17,6 +17,7 @@ import { ProductsModule } from './modules/products/products.module';
 import { UploadsModule } from './modules/uploads/uploads.module';
 import { HealthModule } from './modules/health/health.module';
 import { ProfileModule } from './modules/profile/profile.module';
+import { ShiftsModule } from './modules/shifts/shifts.module';
 import { StatisticsModule } from './modules/statistics/statistics.module';
 import { StoresModule } from './modules/stores/stores.module';
 import { CustomersModule } from './modules/customers/customers.module';
@@ -47,6 +48,7 @@ import { PrismaModule } from './prisma/prisma.module';
     PromotionsModule,
     OrdersModule,
     StatisticsModule,
+    ShiftsModule,
     UploadsModule,
     HealthModule,
   ],

@@ -132,7 +132,45 @@ enum CategoryStatus {
   inactive
 }
 
+model WorkShift {
+  id String @id @default(uuid()) @db.Uuid
+  number Int @unique @default(autoincrement())
+  storeId String @map("store_id") @db.Uuid
+  cashierId String @map("cashier_id") @db.Uuid
+  register String @db.VarChar(40)
+  opening Int
+  openedAt DateTime @default(now()) @map("opened_at")
+  closedAt DateTime? @map("closed_at")
+  closedBy String? @map("closed_by") @db.Uuid
+  approvedAt DateTime? @map("approved_at")
+  approvedBy String? @map("approved_by") @db.Uuid
+  counted Int?
+  retained Int @default(0)
+  note String @default("") @db.VarChar(500)
+  version Int @default(1)
+  store Store @relation(fields:[storeId],references:[id])
+  cashier User @relation(fields:[cashierId],references:[id])
+  orders Order[]
+  returns ReturnReceipt[]
+  entries ShiftEntry[]
+  @@index([storeId, openedAt])
+  @@map("work_shifts")
+}
+
+model ShiftEntry {
+  id String @id @default(uuid()) @db.Uuid
+  shiftId String @map("shift_id") @db.Uuid
+  amount Int
+  reason String @db.VarChar(200)
+  createdAt DateTime @default(now()) @map("created_at")
+  createdBy String @map("created_by") @db.Uuid
+  shift WorkShift @relation(fields:[shiftId],references:[id])
+  @@index([shiftId])
+  @@map("shift_entries")
+}
+
 model Store {
+  shifts WorkShift[]
   id        String      @id @default(uuid()) @db.Uuid
   code      String      @unique
   name      String
@@ -142,6 +180,7 @@ model Store {
   receiptFooter String? @map("receipt_footer") @db.VarChar(255)
   branchName    String? @map("branch_name") @db.VarChar(100)
   allowNegativeStock Boolean @default(false) @map("allow_negative_stock")
+  cashFloat     Int?    @map("cash_float")
   returnDays    Int     @default(7) @map("return_days")
   status    StoreStatus @default(active)
   createdAt DateTime    @default(now()) @map("created_at")
@@ -158,6 +197,7 @@ model Store {
 }
 
 model User {
+  shifts WorkShift[]
   id                String             @id @default(uuid()) @db.Uuid
   username          String             @unique
   phone             String             @unique
@@ -796,6 +836,9 @@ enum OrderPaymentStatus {
 }
 
 model Order {
+  shiftId String? @map("shift_id") @db.Uuid
+  shift WorkShift? @relation(fields:[shiftId],references:[id])
+  @@index([shiftId])
   id              String             @id @default(uuid()) @db.Uuid
   code            String             @unique @db.VarChar(20)
   storeId         String             @map("store_id") @db.Uuid
@@ -908,6 +951,9 @@ model OrderPromotion {
 }
 
 model ReturnReceipt {
+  shiftId String? @map("shift_id") @db.Uuid
+  shift WorkShift? @relation(fields:[shiftId],references:[id])
+  @@index([shiftId])
   id              String             @id @default(uuid()) @db.Uuid
   code            String             @unique @db.VarChar(20)
   orderId         String             @map("order_id") @db.Uuid

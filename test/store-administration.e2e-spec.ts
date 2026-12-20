@@ -1,5 +1,44 @@
 import { createTestApp, TestClient, TestData } from './support';
 
+it('admin tạo được hai vai trò, username không trùng khi tạo đồng thời', async () => {
+  const app = await createTestApp();
+  const data = TestData.for(app);
+  const name = data.run + ' nhân viên';
+  try {
+    const admin = new TestClient(app);
+    await admin.login((await data.user('admin')).username);
+    const storeId = await data.store();
+    const path = '/stores/' + storeId + '/staff';
+    const payload = { name, role: 'cashier', phone: data.phone(100), password: 'Secret123' };
+    for (const role of ['manager', 'cashier'] as const) {
+      const client = new TestClient(app);
+      await client.login((await data.user(role)).username);
+      expect((await client.call('post', path, payload)).status).toBe(403);
+    }
+    expect((await admin.call('post', path, { ...payload, role: 'admin' })).status).toBe(400);
+    const responses = await Promise.all([100, 101].map(i => admin.call('post', path, { ...payload, phone: data.phone(i) })));
+    const prefix = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date()).replace(/-/g, '');
+    const usernames = responses.map(res => {
+      expect(res.status).toBe(201);
+      expect(res.body).toMatchObject({ storeId, role: 'cashier', username: expect.stringMatching(new RegExp('^' + prefix + '[0-9]{3}$')) });
+      expect(res.body).not.toHaveProperty('passwordHash');
+      return String(res.body.username);
+    }).sort();
+    expect(Number(usernames[1])).toBe(Number(usernames[0]) + 1);
+    expect((await admin.call('post', path, payload)).status).toBe(409);
+    const manager = await admin.call('post', path, { ...payload, phone: data.phone(102), role: 'manager' });
+    expect(manager.status).toBe(201);
+    expect(manager.body.username).toMatch(/^store\d{4}$/);
+    const login = new TestClient(app);
+    await login.login(usernames[0], payload.password);
+    expect((await login.call('get', '/stores/current')).body.id).toBe(storeId);
+  } finally {
+    await data.prisma.user.deleteMany({ where: { name, storeId: await data.store() } });
+    await data.cleanup();
+    await app.close();
+  }
+});
+
 it('phân công nhân sự giữa hai cửa hàng và giới hạn quyền của quản lý', async () => {
   const app = await createTestApp();
   const data = TestData.for(app);
