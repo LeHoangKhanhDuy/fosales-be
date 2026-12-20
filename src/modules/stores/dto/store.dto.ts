@@ -2,6 +2,7 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import {
   IsBoolean,
+  IsDivisibleBy,
   IsInt,
   IsOptional,
   IsString,
@@ -27,6 +28,7 @@ export class UpdateStoreDto {
   @IsInt()
   @Min(0)
   @Max(2147483647)
+  @IsDivisibleBy(1000, { message: 'Mức tiền giữ trong két phải là bội số của 1.000đ' })
   cashFloat?: number | null;
 
   @ApiPropertyOptional({ example: 'hcm-01', description: 'Mã cửa hàng. Admin và manager được sửa.' })

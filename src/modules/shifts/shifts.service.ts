@@ -2,7 +2,8 @@ import { Injectable } from '@nestjs/common';
 import type { AuthUser } from '../../common/auth-user';
 import { AppException } from '../../common/app-exception';
 import { PrismaService } from '../../prisma/prisma.service';
-import { OpenShift, CashEntry, CountCash, ShiftFilter, Version } from './shift.dto';
+import { OpenShift, CashEntry, CashBreakdown, CountCash, ShiftFilter, Version } from './shift.dto';
+import { cashTotal } from './cash-count';
 import { report } from './shift-accounting';
 
 const conflict = (message: string) => new AppException(409, 'SHIFT_CONFLICT', message);
@@ -14,6 +15,7 @@ const scope = (user: AuthUser) => ({
 
 type ShiftChange =
   | { action: 'approve'; body: Version }
+  | { action: 'reserve'; body: CashBreakdown }
   | { action: 'entry'; body: CashEntry }
   | { action: 'close' | 'draft'; body: CountCash };
 
@@ -115,12 +117,21 @@ export class ShiftsService {
               createdBy: user.id,
             },
           });
+        } else if (action === 'reserve') {
+          if (shift.reserveConfirmedAt) throw conflict('Tiền giữ trong két đã được chốt');
+          if (cashTotal(body.counts) !== shift.retained)
+            throw conflict('Số tiền đếm phải bằng mức giữ két của cửa hàng');
+          await tx.workShift.update({
+            where: { id },
+            data: { reserveCounts: body.counts, reserveConfirmedAt: new Date(), counted: null },
+          });
         } else {
-          const { counted } = body;
+          if (!shift.reserveConfirmedAt) throw conflict('Cần chốt tiền giữ trong két trước');
+          const counted = shift.retained + cashTotal(body.counts);
+          if (counted > 2147483647)
+            throw new AppException(400, 'CASH_LIMIT', 'Tổng tiền vượt giới hạn cho phép');
           const note = body.note.trim();
           const close = action === 'close';
-          if (close && shift.retained > counted)
-            throw conflict('Tiền thực đếm chưa đủ mức giữ két của cửa hàng');
           if (close && shift.pending)
             throw conflict('Cần xử lý các đơn chờ thanh toán trước khi kết ca');
           if (close && counted !== shift.expected && !note)
@@ -130,6 +141,7 @@ export class ShiftsService {
             where: { id },
             data: {
               counted,
+              withdrawalCounts: body.counts,
               note,
               ...(close
                 ? {

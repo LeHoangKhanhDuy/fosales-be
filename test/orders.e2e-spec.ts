@@ -510,7 +510,18 @@ describe('Ca làm việc', () => {
       );
       const opened = await cashier.call('post', '/shifts', { register: 'A' });
       const close = '/shifts/' + opened.body.id + '/close';
-      const count = { counted: 500000, version: 1, note: '' };
+      const count = { counts: {}, version: 1, note: '' };
+      expect((await cashier.call('post', close, count)).status).toBe(409);
+      const reserve = '/shifts/' + opened.body.id + '/reserve';
+      expect(
+        (await cashier.call('post', reserve, { version: 1, counts: { 100000: 4 } })).status,
+      ).toBe(409);
+      expect(
+        (await cashier.call('post', reserve, { version: 1, counts: { 100000: 6 } })).status,
+      ).toBe(409);
+      expect(
+        (await cashier.call('post', reserve, { version: 1, counts: { 500000: 1.5 } })).status,
+      ).toBe(400);
       expect((await cashier.call('post', close, { ...count, retained: 0 })).status).toBe(400);
       expect(opened.body).toMatchObject({ opening: 500000, retained: 500000 });
       await admin.call('patch', path, { cashFloat: 0 });
@@ -538,13 +549,18 @@ describe('Ca làm việc', () => {
         expectedTotal: 20000,
       });
       expect(sale.body.status).toBe('pending');
-      const draft = { version: 2, counted: 100000, note: '' };
+      const reserve = await cashier.call('post', url + '/reserve', {
+        version: 2,
+        counts: { 50000: 2 },
+      });
+      expect(reserve.status).toBe(201);
+      const draft = { version: 3, counts: {}, note: '' };
       expect((await cashier.call('put', url + '/draft', draft)).body.pending).toBe(1);
-      expect((await cashier.call('post', url + '/close', { ...draft, version: 3 })).status).toBe(
+      expect((await cashier.call('post', url + '/close', { ...draft, version: 4 })).status).toBe(
         409,
       );
       await act(cashier, '/orders/' + sale.body.id + '/confirm-payment', { reference: 'SHIFT1' });
-      const closed = await manager.call('post', url + '/close', { ...draft, version: 4 });
+      const closed = await manager.call('post', url + '/close', { ...draft, version: 5 });
       expect(closed.body).toMatchObject({ revenue: 20000, expected: 100000, handover: 0 });
       const next = await manager.call('post', '/shifts', { register: 'Quầy A' });
       expect(next.status).toBe(201);
@@ -580,14 +596,25 @@ describe('Ca làm việc', () => {
         reason: 'Chi',
       });
       expect(entry.body.expected).toBe(495000 + sale.body.totals.total);
-      const body = { version: 3, counted: 510000, note: '' };
+      const reserve = await cashier.call('post', url + '/reserve', {
+        version: 3,
+        counts: { 500000: 1 },
+      });
+      expect(reserve.body.reserveConfirmedAt).toBeTruthy();
+      const body = { version: 4, counts: { 5000: 2 }, note: '' };
       expect((await cashier.call('post', url + '/close', body)).status).toBe(409);
       const closed = await cashier.call('post', url + '/close', { ...body, note: 'Lệch tiền' });
-      expect(closed.body).toMatchObject({ handover: 10000, approvedAt: null });
+      expect(closed.body).toMatchObject({
+        counted: 510000,
+        handover: 10000,
+        approvedAt: null,
+        reserveCounts: { 500000: 1 },
+        withdrawalCounts: { 5000: 2 },
+      });
       expect((await cashier.call('post', url + '/close', body)).status).toBe(409);
-      expect((await cashier.call('post', url + '/approve', { version: 4 })).status).toBe(403);
+      expect((await cashier.call('post', url + '/approve', { version: 5 })).status).toBe(403);
       expect(
-        (await manager.call('post', url + '/approve', { version: 4 })).body.approvedAt,
+        (await manager.call('post', url + '/approve', { version: 5 })).body.approvedAt,
       ).toBeTruthy();
     } finally {
       await data.prisma.shiftEntry.deleteMany({ where: { shiftId: opened.body.id } });

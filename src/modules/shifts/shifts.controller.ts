@@ -4,7 +4,7 @@ import { CurrentUser } from '../../common/decorators/auth.decorators';
 import { ManagersOnly } from '../../common/decorators/managers-only.decorator';
 import { ACCESS_COOKIE } from '../../common/constants';
 import type { AuthUser } from '../../common/auth-user';
-import { OpenShift, CashEntry, CountCash, ShiftFilter, Version } from './shift.dto';
+import { OpenShift, CashEntry, CashBreakdown, CountCash, ShiftFilter, Version } from './shift.dto';
 import { ShiftsService } from './shifts.service';
 
 const shiftId = () => Param('id', ParseUUIDPipe);
@@ -32,6 +32,10 @@ export class ShiftsController {
     @Body() body: CashEntry,
   ) {
     return this.shifts.change(user, id, { body, action: 'entry' });
+  }
+  @Post(':id/reserve')
+  reserve(@CurrentUser() user: AuthUser, @shiftId() id: string, @Body() body: CashBreakdown) {
+    return this.shifts.change(user, id, { body, action: 'reserve' });
   }
   @Put(':id/draft') draft(
     @CurrentUser() user: AuthUser,

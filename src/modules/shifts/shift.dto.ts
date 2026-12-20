@@ -1,4 +1,5 @@
 import {
+  IsObject,
   IsInt,
   IsString,
   Min,
@@ -21,8 +22,10 @@ export class CashEntry extends Version {
   @IsInt() @Min(-2147483647) @Max(2147483647) amount!: number;
   @IsString() @Matches(/\S/) @MaxLength(200) reason!: string;
 }
-export class CountCash extends Version {
-  @IsInt() @Min(0) @Max(2147483647) counted!: number;
+export class CashBreakdown extends Version {
+  @IsObject() counts!: Record<string, number>;
+}
+export class CountCash extends CashBreakdown {
   @IsString() @MaxLength(500) note!: string;
 }
 export class ShiftFilter {
