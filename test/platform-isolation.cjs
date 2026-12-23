@@ -55,6 +55,9 @@ async function main() {
     });
     assert.deepEqual(await request('platform', root), []);
     await request('products', root, null, 403);
+    assert.deepEqual(await request('platform/plans', root), []);
+    const planData = { name: 'Dùng thử', price: 0, days: 30, active: true };
+    const plan = await request('platform/plans', root, planData, 201);
     const clients = [];
     for (const i of [1, 2]) {
       const data = {
@@ -65,9 +68,10 @@ async function main() {
         active: true,
       };
       const { id } = await request('platform/companies', root, data);
-      const auth = i === 1
-        ? { username: '7', password: '123456' }
-        : { username: '2 Cửa hàng @', password: 'x' };
+      const auth =
+        i === 1
+          ? { username: '7', password: '123456' }
+          : { username: '2 Cửa hàng @', password: 'x' };
       const store = await request('platform/stores', root, {
         companyId: id,
         name: 'Store ' + i,
@@ -121,7 +125,7 @@ async function main() {
       await readLogo(a.s, 403);
       await upload(a.data, Buffer.alloc(limit + 1), 413, record.id);
       await upload(a.data, Buffer.from('invalid'), 400, record.id);
-      const details = { ...a.data, email: 'logo@example.com' };
+      const details = { name: a.data.name, active: true, email: 'logo@example.com' };
       const unchanged = await request(path, root, details, 200, 'PATCH');
       assert.equal(unchanged.logoVersion, record.logoVersion);
       const replaced = await upload(details, png, 200, record.id);
@@ -151,7 +155,32 @@ async function main() {
       fs.rmdirSync(dir);
     }
     await request('stores/' + b.store.id, a.s, { name: 'Test', code: 'TEST' }, 404, 'PATCH');
-    await request('platform/companies/' + a.id, root, { ...a.data, active: false }, 200, 'PATCH');
+    const companyPath = 'platform/companies/' + a.id;
+    const planPath = 'platform/plans/' + plan.id;
+    await request('platform/plans', a.s, null, 403);
+    await request(companyPath, root, a.data, 400, 'PATCH');
+    const renewed = { plan: planData.name, expires: '2031-01-01' };
+    await request(companyPath + '/renew', root, renewed, 201);
+    await request(companyPath + '/renew', root, renewed, 409);
+    await request(planPath, root, { ...planData, name: 'Gói mới', active: false }, 200, 'PATCH');
+    const company = (await request('platform', root)).find((row) => row.id === a.id);
+    assert.equal(company.plan, 'Gói mới');
+    assert.equal(company.expires, renewed.expires);
+    await request('units', a.s);
+    await request(companyPath + '/renew', root, { plan: 'Gói mới', expires: '2032-01-01' }, 400);
+    await request(companyPath + '/cancel', root, {}, 201);
+    await request('units', a.s, null, 403);
+    await request('units', b.s);
+    await request(planPath, root, planData, 200, 'PATCH');
+    await request(companyPath + '/renew', root, renewed, 201);
+    await request('units', a.s);
+    await request(
+      companyPath,
+      root,
+      { name: a.data.name, email: a.data.email, active: false },
+      200,
+      'PATCH',
+    );
     await request('units', a.s, null, 403);
     await request('units', b.s);
     require('node:fs').rmdirSync(process.env.UPLOAD_DIR);

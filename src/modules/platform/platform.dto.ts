@@ -5,7 +5,9 @@ import {
   IsBoolean,
   IsDateString,
   IsEmail,
-  IsIn,
+  IsInt,
+  Min,
+  Max,
   IsUUID,
   Length,
   Matches,
@@ -14,15 +16,30 @@ import {
 } from 'class-validator';
 import { TrimName } from '../catalog/dto/shared';
 
-export class CompanyDto {
+export class PlanDto {
+  @TrimName() @Length(1, 40) name!: string;
+  @IsInt() @Min(0) @Max(2147483647) price!: number;
+  @IsInt() @Min(1) @Max(36500) days!: number;
+  @IsBoolean() active!: boolean;
+}
+
+export class SubscriptionDto {
+  @TrimName() @Length(1, 40) plan!: string;
+  @Matches(/^\d{4}-\d{2}-\d{2}$/) @IsDateString({ strict: true }) expires!: string;
+}
+
+export class CompanyUpdateDto {
   @ValidateIf((_, value) => value !== undefined)
   @IsBoolean()
   removeLogo?: boolean;
   @TrimName() @Length(2, 150) name!: string;
   @TrimName() @IsEmail() @MaxLength(254) email!: string;
-  @IsIn(['Dùng thử', 'Cơ bản', 'Nâng cao', 'Doanh nghiệp']) plan!: string;
-  @Matches(/^\d{4}-\d{2}-\d{2}$/) @IsDateString({ strict: true }) expires!: string;
   @IsBoolean() active!: boolean;
+}
+
+export class CompanyDto extends CompanyUpdateDto {
+  @TrimName() @Length(1, 40) plan!: string;
+  @Matches(/^\d{4}-\d{2}-\d{2}$/) @IsDateString({ strict: true }) expires!: string;
 }
 
 export class BranchDto {
@@ -35,7 +52,7 @@ export class BranchDto {
 
 export class NewBranchDto extends BranchDto {
   @ValidateIf((o) => o.username !== undefined || o.phone !== undefined || o.password !== undefined)
-  @Transform(({ value }) => typeof value === 'string' ? value.trim() : value)
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsString()
   @IsNotEmpty()
   @MaxLength(64)

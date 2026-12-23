@@ -10,7 +10,8 @@ import { normalizePhone } from '../../common/utils/mask';
 import { hashPassword } from '../../common/security/password';
 import { PrismaService } from '../../prisma/prisma.service';
 import { provision } from '../../prisma/tenant-schema';
-import { CompanyDto, NewBranchDto } from './platform.dto';
+import { requireActivePlan } from './plans.service';
+import { CompanyDto, CompanyUpdateDto, NewBranchDto } from './platform.dto';
 
 const branchFields = {
   id: true,
@@ -64,7 +65,11 @@ export class PlatformService {
     return record.logo;
   }
 
-  company({ removeLogo, ...input }: CompanyDto, id?: string, logo?: Uint8Array<ArrayBuffer>) {
+  company(
+    { removeLogo, ...input }: CompanyDto | CompanyUpdateDto,
+    id?: string,
+    logo?: Uint8Array<ArrayBuffer>,
+  ) {
     if (removeLogo && logo) throw new BadRequestException('Không thể vừa xóa vừa thay logo');
     const image = logo
       ? { logo, logoVersion: randomUUID() }
@@ -72,15 +77,20 @@ export class PlatformService {
         ? { logo: null, logoVersion: null }
         : {};
     const data = {
-      ...input,
+      name: input.name,
+      active: input.active,
       ...image,
       email: input.email.toLowerCase(),
-      expires: new Date(input.expires),
     };
     return this.write(async (tx) => {
       if (id)
         return tx.company.update({ where: { id }, data, select: { id: true, logoVersion: true } });
-      const row = await tx.company.create({ data, select: { id: true, logoVersion: true } });
+      if (!('plan' in input)) throw new BadRequestException('Vui lòng chọn gói dịch vụ');
+      await requireActivePlan(tx, input.plan);
+      const row = await tx.company.create({
+        data: { ...data, plan: input.plan, expires: new Date(input.expires) },
+        select: { id: true, logoVersion: true },
+      });
       await provision(tx, row.id);
       return row;
     });
@@ -109,7 +119,8 @@ export class PlatformService {
           where: { OR: [{ username: phone }, ...(loginPhone ? [{ phone: loginPhone }] : [])] },
           select: { id: true },
         });
-        if (conflict) throw new ConflictException('Tên đăng nhập hoặc số điện thoại trùng với tài khoản khác');
+        if (conflict)
+          throw new ConflictException('Tên đăng nhập hoặc số điện thoại trùng với tài khoản khác');
         await tx.user.create({
           data: {
             name,
