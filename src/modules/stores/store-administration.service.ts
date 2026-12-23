@@ -10,10 +10,17 @@ import {
   CreateStoreDto,
   StaffCreateDto,
   StaffUpdateDto,
-  StoreIdentityDto,
+  EditStoreDto,
 } from './dto/store-administration.dto';
 
-const storeSelect = { id: true, code: true, name: true, address: true } as const;
+const storeSelect = {
+  id: true,
+  code: true,
+  name: true,
+  address: true,
+  phone: true,
+  status: true,
+} as const;
 const staffSelect = {
   id: true,
   username: true,
@@ -101,16 +108,37 @@ export class StoreAdministrationService {
     }
   }
 
-  async editStore(actor: AuthUser, data: StoreIdentityDto, id: string) {
+  async editStore(actor: AuthUser, { manager, ...data }: EditStoreDto, id: string) {
+    const passwordHash = manager?.newPassword ? await hashPassword(manager.newPassword) : undefined;
     try {
-      return await this.db.store.update({
-        where: { id, companyId: actor.companyId ?? null },
-        data,
-        select: storeSelect,
+      const result = await this.db.$transaction(async (tx) => {
+        const store = await tx.store.update({
+          where: { id, companyId: actor.companyId ?? null },
+          data,
+          select: storeSelect,
+        });
+        if (manager) {
+          const conflict = await tx.user.findFirst({
+            where: { username: manager.phone, id: { not: manager.id } },
+            select: { id: true },
+          });
+          if (conflict) throw Errors.phoneTaken();
+          await this.changeAccount(
+            tx,
+            manager.id,
+            { storeId: id, role: 'manager' },
+            { name: manager.name, phone: manager.phone },
+            passwordHash,
+          );
+        }
+        return store;
       });
+      if (manager && passwordHash) this.sessions.invalidateUser(manager.id);
+      return result;
     } catch (e) {
       if (e instanceof Prisma.PrismaClientKnownRequestError) {
-        if (e.code === 'P2002') throw new ConflictException('Mã cửa hàng đã tồn tại');
+        if (e.code === 'P2002')
+          throw new ConflictException('Mã cửa hàng hoặc số điện thoại đã tồn tại');
         if (e.code === 'P2025') throw new NotFoundException('Không tìm thấy cửa hàng');
       }
       throw e;
@@ -183,33 +211,9 @@ export class StoreAdministrationService {
     if (Object.values(dto).every((v) => v === undefined)) throw Errors.emptyUpdate();
     const passwordHash = newPassword ? await hashPassword(newPassword) : undefined;
     try {
-      const result = await this.db.$transaction(async (tx) => {
-        const changed = await tx.user.updateMany({
-          where: { id, ...scope, ...(dto.storeId && { role: 'cashier' }) },
-          data: {
-            ...fields,
-            ...(passwordHash && {
-              passwordHash,
-              passwordChangedAt: new Date(),
-              failedLoginCount: 0,
-              lockedUntil: null,
-            }),
-          },
-        });
-        if (passwordHash && changed.count)
-          await tx.passwordResetOtp.updateMany({
-            where: { userId: id, usedAt: null },
-            data: { usedAt: new Date() },
-          });
-        if (!changed.count) throw new NotFoundException('Không tìm thấy nhân viên trong cửa hàng');
-        if (assignment) {
-          await tx.session.updateMany({
-            where: { userId: id, revokedAt: null },
-            data: { revokedAt: new Date() },
-          });
-        }
-        return tx.user.findUniqueOrThrow({ where: { id }, select: staffSelect });
-      });
+      const result = await this.db.$transaction((tx) =>
+        this.changeAccount(tx, id, scope, fields, passwordHash),
+      );
       if (assignment) this.sessions.invalidateUser(id);
       return result;
     } catch (e) {
@@ -219,5 +223,38 @@ export class StoreAdministrationService {
       }
       throw e;
     }
+  }
+  private async changeAccount(
+    tx: Prisma.TransactionClient,
+    id: string,
+    scope: Prisma.UserWhereInput,
+    fields: Omit<StaffUpdateDto, 'newPassword'>,
+    passwordHash?: string,
+  ) {
+    const now = new Date();
+    const changed = await tx.user.updateMany({
+      where: { id, ...scope, ...(fields.storeId && { role: 'cashier' }) },
+      data: {
+        ...fields,
+        ...(passwordHash && {
+          passwordHash,
+          passwordChangedAt: now,
+          failedLoginCount: 0,
+          lockedUntil: null,
+        }),
+      },
+    });
+    if (!changed.count) throw new NotFoundException('Không tìm thấy tài khoản trong cửa hàng');
+    if (passwordHash || fields.phone)
+      await tx.passwordResetOtp.updateMany({
+        where: { userId: id, usedAt: null },
+        data: { usedAt: now },
+      });
+    if (passwordHash || fields.storeId)
+      await tx.session.updateMany({
+        where: { userId: id, revokedAt: null },
+        data: { revokedAt: now },
+      });
+    return tx.user.findUniqueOrThrow({ where: { id }, select: staffSelect });
   }
 }

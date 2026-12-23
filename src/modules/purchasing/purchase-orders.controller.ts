@@ -24,7 +24,7 @@ import {
 import type { AuthUser } from '../../common/auth-user';
 import { ACCESS_COOKIE } from '../../common/constants';
 import { ApiErrors } from '../../common/decorators/api-errors.decorator';
-import { Client, CurrentUser } from '../../common/decorators/auth.decorators';
+import { Client, CurrentUser, Roles } from '../../common/decorators/auth.decorators';
 import { ManagersOnly, uuidOr } from '../../common/decorators/managers-only.decorator';
 import type { ClientInfo } from '../../common/http/client-info';
 import { parseIdempotencyKey } from '../idempotency/idempotency.service';
@@ -83,6 +83,7 @@ export class PurchaseOrdersController {
   }
 
   @Get('receiving/scan/:code')
+  @Roles('admin', 'manager', 'cashier')
   @ApiOkResponse({ type: PurchaseOrderDto })
   @ApiErrors(404, 409)
   scanDelivery(@CurrentUser() user: AuthUser, @Param('code') code: string) {
@@ -97,10 +98,11 @@ export class PurchaseOrdersController {
   }
 
   @Get(':id')
+  @Roles('admin', 'manager', 'cashier')
   @ApiOkResponse({ type: PurchaseOrderDto })
   @ApiErrors(404)
   get(@CurrentUser() user: AuthUser, @orderId() id: string) {
-    return this.orders.get(user.storeId, id);
+    return this.orders.get(user.storeId, id, user.role === 'cashier');
   }
 
   @Post()
@@ -148,6 +150,7 @@ export class PurchaseOrdersController {
   }
 
   @Put(':id/receiving')
+  @Roles('admin', 'manager', 'cashier')
   @ApiHeader({ name: 'If-Match', required: false, description: 'draftVersion hiện có; lệch → 409' })
   @ApiQuery({ name: 'takeover', required: false, type: Boolean })
   @ApiBody({ type: ReceivingDraftBodyDto })
@@ -170,6 +173,7 @@ export class PurchaseOrdersController {
   }
 
   @Delete(':id/receiving')
+  @Roles('admin', 'manager', 'cashier')
   @ApiOkResponse({ type: PurchaseOrderDto })
   @ApiErrors(404, 409)
   discard(@CurrentUser() user: AuthUser, @orderId() id: string, @Client() client: ClientInfo) {
@@ -177,6 +181,7 @@ export class PurchaseOrdersController {
   }
 
   @Post(':id/receive')
+  @Roles('admin', 'manager', 'cashier')
   @ApiHeader({
     name: 'Idempotency-Key',
     required: true,

@@ -1,3 +1,4 @@
+import { Errors } from '../../common/errors';
 import {
   Body,
   Controller,
@@ -47,7 +48,11 @@ export class CategoriesController {
   @Get()
   @ApiOkResponse({ type: [CategoryRecordDto] })
   @ApiErrors(400, 401)
-  list(@Query() query: CategoryQueryDto) {
+  list(@CurrentUser() user: AuthUser, @Query() query: CategoryQueryDto) {
+    if (user.role === 'cashier') {
+      if (query.status !== 'active') throw Errors.forbidden();
+      return this.categories.list({ ...query, withCount: false });
+    }
     return this.categories.list(query);
   }
 

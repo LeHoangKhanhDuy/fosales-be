@@ -33,6 +33,7 @@ export class UnitsController {
   constructor(private readonly units: UnitsService) {}
 
   @Get()
+  @ManagersOnly()
   @ApiOkResponse({ type: [UnitRecordDto] })
   @ApiErrors(400, 401)
   list(@Query() query: UnitQueryDto) {

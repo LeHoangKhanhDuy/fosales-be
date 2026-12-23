@@ -53,7 +53,7 @@ describe('Danh mục', () => {
 
     const active = await cashier.call('get', '/categories?status=active');
     expect(active.body.some((c: { id: string }) => c.id === created.body.id)).toBe(false);
-    const all = await cashier.call('get', '/categories');
+    const all = await admin.call('get', '/categories');
     expect(all.status).toBe(200);
     expect(all.body.find((c: { id: string }) => c.id === created.body.id)).toHaveProperty(
       'productCount',
@@ -87,8 +87,8 @@ describe('Danh mục', () => {
     );
   });
 
-  it('cashier được xem nhưng không được sửa', async () => {
-    expect((await cashier.call('get', '/categories')).status).toBe(200);
+  it('cashier chỉ được xem danh mục đang hoạt động', async () => {
+    expect((await cashier.call('get', '/categories')).status).toBe(403);
     const res = await cashier.call('post', '/categories', { name: `${data.run} Cấm` });
     expect(res.status).toBe(403);
   });
@@ -167,7 +167,7 @@ describe('Đơn vị tính', () => {
       'VALIDATION_ERROR',
     );
     expect((await cashier.call('post', '/units', { name: `${data.run} Cấm` })).status).toBe(403);
-    expect((await cashier.call('get', '/units')).status).toBe(200);
+    expect((await cashier.call('get', '/units')).status).toBe(403);
     expect((await admin.call('delete', `/units/${created.body.id}`)).status).toBe(204);
     expect((await admin.call('delete', `/units/${created.body.id}`)).body.code).toBe(
       'UNIT_NOT_FOUND',

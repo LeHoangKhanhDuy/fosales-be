@@ -112,9 +112,9 @@ export class PurchaseOrdersService {
     });
   }
 
-  async get(storeId: string, id: string) {
+  async get(storeId: string, id: string, receivingOnly = false) {
     const row = await this.prisma.purchaseOrder.findFirst({
-      where: { id, storeId },
+      where: { id, storeId, status: receivingOnly ? 'receiving' : undefined },
       include: orderInclude,
     });
     if (!row) throw PurchaseErrors.notFound();

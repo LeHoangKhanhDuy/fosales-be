@@ -15,8 +15,8 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import { AppException } from '../../common/app-exception';
 import type { AuthUser } from '../../common/auth-user';
 import { ACCESS_COOKIE } from '../../common/constants';
-import { Client, CurrentUser } from '../../common/decorators/auth.decorators';
-import { ManagersOnly } from '../../common/decorators/managers-only.decorator';
+import { Client, CurrentUser, Roles } from '../../common/decorators/auth.decorators';
+import { ApiErrors } from '../../common/decorators/api-errors.decorator';
 import type { ClientInfo } from '../../common/http/client-info';
 import { AuditService } from '../audit/audit.service';
 import { ImageProcessor } from './image-processor.service';
@@ -48,7 +48,8 @@ export class UploadsController {
   ) {}
 
   @Post('images')
-  @ManagersOnly(413)
+  @Roles('admin', 'manager', 'cashier')
+  @ApiErrors(400, 401, 403, 413)
   @Throttle({ default: { limit: 30, ttl: 60_000 } })
   @ApiConsumes('multipart/form-data')
   @ApiBody({
