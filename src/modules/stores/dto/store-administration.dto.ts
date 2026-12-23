@@ -1,6 +1,14 @@
-import { Transform } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional, OmitType, PartialType } from '@nestjs/swagger';
-import { IsIn, IsUUID, Length, Matches, ValidateIf } from 'class-validator';
+import {
+  IsIn,
+  IsUUID,
+  Length,
+  Matches,
+  ValidateIf,
+  ValidateNested,
+  IsObject,
+} from 'class-validator';
 import { STRONG_PASSWORD, STRONG_PASSWORD_MESSAGE } from '../../auth/dto/auth.dto';
 import { TrimName } from '../../catalog/dto/shared';
 
@@ -54,9 +62,12 @@ export class StaffCreateDto {
   password!: string;
 }
 
-export class StaffUpdateDto extends PartialType(OmitType(StaffCreateDto, ['password', 'role'] as const), {
-  skipNullProperties: false,
-}) {
+export class StaffUpdateDto extends PartialType(
+  OmitType(StaffCreateDto, ['password', 'role'] as const),
+  {
+    skipNullProperties: false,
+  },
+) {
   @ValidateIf((_, value) => value !== undefined)
   @Length(1, 128)
   @Matches(/\S/)
@@ -66,4 +77,22 @@ export class StaffUpdateDto extends PartialType(OmitType(StaffCreateDto, ['passw
   @ValidateIf((_, value) => value !== undefined)
   @IsUUID()
   storeId?: string;
+}
+
+class ManagerEditDto {
+  @IsUUID() id!: string;
+  @TrimName() @Length(2, 150) name!: string;
+  @Matches(/^0\d{9}$/) phone!: string;
+  @ValidateIf((_, value) => value !== undefined)
+  @Length(1, 128)
+  @Matches(/\S/)
+  newPassword?: string;
+}
+
+export class EditStoreDto extends StoreIdentityDto {
+  @ValidateIf((_, value) => value !== undefined)
+  @IsObject()
+  @ValidateNested()
+  @Type(() => ManagerEditDto)
+  manager?: ManagerEditDto;
 }

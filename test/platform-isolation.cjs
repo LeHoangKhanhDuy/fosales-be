@@ -151,6 +151,26 @@ async function main() {
       await request('products/bulk-delete', s, { ids: [product.id] }, 200);
       assert.equal(managerUser.storeId, store.id);
       await request('stores', managerSession, input, 403);
+      const update = {
+        name: store.name,
+        code: store.code,
+        address: 'New address',
+        manager: { id: managerUser.id, name: 'Manager', phone: input.phone },
+      };
+      await request('stores/' + store.id, s, update, 200, 'PATCH');
+      assert.equal((await request('auth/me', managerSession)).name, 'Manager');
+      await request(
+        'stores/' + store.id,
+        s,
+        {
+          ...update,
+          address: 'Wrong',
+          manager: { ...update.manager, id: (await request('auth/me', s)).id },
+        },
+        404,
+        'PATCH',
+      );
+      assert.equal((await request('stores', s))[0].address, update.address);
       await request(
         'stores/' + store.id + '/staff/' + managerUser.id,
         s,

@@ -6,7 +6,7 @@ import {
   CreateStoreDto,
   StaffCreateDto,
   StaffUpdateDto,
-  StoreIdentityDto,
+  EditStoreDto,
 } from './dto/store-administration.dto';
 import { StoreAdministrationService } from './store-administration.service';
 
@@ -32,7 +32,7 @@ export class StoreAdministrationController {
   edit(
     @CurrentUser() actor: AuthUser,
     @Param('storeId', ParseUUIDPipe) storeId: string,
-    @Body() dto: StoreIdentityDto,
+    @Body() dto: EditStoreDto,
   ) {
     return this.administration.editStore(actor, dto, storeId);
   }
