@@ -111,6 +111,89 @@ async function main() {
     }
     const [a, b] = clients;
     {
+      const category = await request('categories', a.s, { name: 'Drinks' });
+      const unit = await request('units', a.s, { name: 'Bottle' });
+      const product = await request('products', a.s, {
+        name: 'Water',
+        categoryId: category.id,
+        unitId: unit.id,
+        price: 10000,
+        costPrice: 7000,
+        barcode: '4006381333931',
+        image: '/api/uploads/files/product.webp',
+        initialStock: 12,
+      }, 201);
+      const store = await request('platform/stores', root, {
+        companyId: a.id,
+        name: 'Second branch',
+        code: 'S3',
+        address: 'Address',
+        active: true,
+      });
+      const password = 'Testing123';
+      const manager = await request('stores/' + store.id + '/staff', a.s, {
+        name: 'Branch manager',
+        phone: '0987654323',
+        role: 'manager',
+        password,
+      });
+      const branch = await request('auth/login', null, { username: manager.username, password });
+      const [item] = await request('products/sellable', branch);
+      for (const field of ['id', 'barcode', 'categoryId', 'unitId', 'price', 'image']) {
+        assert.equal(item[field], product[field], field);
+      }
+      assert.equal(item.stock, 0);
+      assert.equal((await request('products', branch)).items[0].id, product.id);
+      const path = 'products/' + product.id;
+      await app.listen(0, '127.0.0.1');
+      const origin = await app.getUrl();
+      const controller = new AbortController();
+      try {
+        const response = await fetch(origin + '/api/products/events', {
+          headers: { cookie: branch.cookie },
+          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]),
+        });
+        assert.equal(response.status, 200);
+        const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+        let buffer = '';
+        async function event() {
+          while (!buffer.includes('\n\n')) {
+            const { done, value } = await reader.read();
+            assert.ok(!done);
+            buffer += value;
+          }
+          const end = buffer.indexOf('\n\n');
+          const message = buffer.slice(0, end);
+          buffer = buffer.slice(end + 2);
+          return message;
+        }
+        assert.match(await event(), /data: ready/);
+        await request('units', b.s, { name: 'Other company' });
+        const next = event();
+        const quiet = new Promise((resolve) => setTimeout(() => resolve('quiet'), 250));
+        assert.equal(await Promise.race([next, quiet]), 'quiet');
+        await request(path, a.s, { price: 11000 }, 200, 'PATCH');
+        assert.match(await next, /data: changed/);
+        const added = await request('products', a.s, {
+          name: 'Juice',
+          categoryId: category.id,
+          unitId: unit.id,
+          price: 20000,
+          costPrice: 10000,
+          barcode: '5901234123457',
+          image: '/api/uploads/files/juice.webp',
+        }, 201);
+        assert.match(await event(), /data: changed/);
+        const available = await request('products/sellable', branch);
+        assert.ok(available.some((row) => row.id === added.id && row.stock === 0));
+        assert.equal(available.find((row) => row.id === product.id).price, 11000);
+      } finally {
+        controller.abort();
+      }
+      assert.equal((await request(path, a.s)).stock, 12);
+      assert.deepEqual(await request('products/sellable', b.s), []);
+    }
+    {
       async function upload(company, file, status, id) {
         const form = new FormData();
         form.append('company', JSON.stringify(company));
