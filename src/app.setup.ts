@@ -37,7 +37,7 @@ export async function configureApp(app: NestFastifyApplication, config: AppConfi
       callback(null, !origin || config.isAllowedOrigin(origin)),
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', CSRF_HEADER],
+    allowedHeaders: ['Content-Type', CSRF_HEADER, 'Idempotency-Key', 'If-Match'],
     maxAge: 600,
   });
 
