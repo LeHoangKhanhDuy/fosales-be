@@ -43,7 +43,7 @@ export class StatisticsService {
         WHERE ${scope(from, end)} GROUP BY l.product_id HAVING SUM(l.net_amount - l.refunded_amount)>0
         ORDER BY revenue DESC, l.product_id LIMIT 5`,
         this.prisma.store.findMany({
-          where: user.role === 'admin' ? {} : { id: user.storeId },
+          where: user.role === 'admin' ? { companyId: user.companyId ?? null } : { id: user.storeId },
           select: { id: true, name: true },
           orderBy: { name: 'asc' },
         }),

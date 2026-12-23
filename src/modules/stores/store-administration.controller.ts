@@ -18,20 +18,28 @@ export class StoreAdministrationController {
 
   @Post()
   @Roles('admin')
-  create(@Body() dto: StoreIdentityDto) {
-    return this.administration.saveStore(dto);
+  create(@CurrentUser() actor: AuthUser, @Body() dto: StoreIdentityDto) {
+    return this.administration.saveStore(actor, dto);
   }
 
   @Patch(':storeId')
   @Roles('admin')
-  edit(@Param('storeId', ParseUUIDPipe) storeId: string, @Body() dto: StoreIdentityDto) {
-    return this.administration.saveStore(dto, storeId);
+  edit(
+    @CurrentUser() actor: AuthUser,
+    @Param('storeId', ParseUUIDPipe) storeId: string,
+    @Body() dto: StoreIdentityDto,
+  ) {
+    return this.administration.saveStore(actor, dto, storeId);
   }
 
   @Post(':storeId/staff')
   @Roles('admin')
-  createStaff(@Param('storeId', ParseUUIDPipe) storeId: string, @Body() dto: StaffCreateDto) {
-    return this.administration.createStaff(storeId, dto);
+  createStaff(
+    @CurrentUser() actor: AuthUser,
+    @Param('storeId', ParseUUIDPipe) storeId: string,
+    @Body() dto: StaffCreateDto,
+  ) {
+    return this.administration.createStaff(actor, storeId, dto);
   }
 
   @Get(':storeId/staff')
@@ -40,8 +48,12 @@ export class StoreAdministrationController {
   }
 
   @Patch(':storeId/staff/:id')
-  updateStaff(@CurrentUser() actor: AuthUser, @Param('storeId', ParseUUIDPipe) storeId: string,
-    @Param('id', ParseUUIDPipe) id: string, @Body() dto: StaffUpdateDto) {
+  updateStaff(
+    @CurrentUser() actor: AuthUser,
+    @Param('storeId', ParseUUIDPipe) storeId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: StaffUpdateDto,
+  ) {
     return this.administration.updateStaff(actor, storeId, id, dto);
   }
 }

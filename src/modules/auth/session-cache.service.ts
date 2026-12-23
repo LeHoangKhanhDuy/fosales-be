@@ -6,7 +6,7 @@ export interface SessionState {
   userId: string;
   active: boolean;
   role: Role;
-  storeId: string;
+  storeId: string | null;
   passwordChangedAtSec: number;
 }
 

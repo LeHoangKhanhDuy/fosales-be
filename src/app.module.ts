@@ -1,3 +1,6 @@
+import { PlatformModule } from './modules/platform/platform.module';
+import { APP_INTERCEPTOR } from '@nestjs/core';
+import { TenantInterceptor } from './prisma/tenant.interceptor';
 import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { ThrottlerModule } from '@nestjs/throttler';
@@ -34,6 +37,7 @@ import { PrismaModule } from './prisma/prisma.module';
     LoggerModule.forRoot(loggerParams(loadConfig())),
     ThrottlerModule.forRoot([{ name: 'default', ttl: 60_000, limit: 300 }]),
     PrismaModule,
+    PlatformModule,
     AuditModule,
     UsersModule,
     StoresModule,
@@ -53,6 +57,7 @@ import { PrismaModule } from './prisma/prisma.module';
     HealthModule,
   ],
   providers: [
+    { provide: APP_INTERCEPTOR, useClass: TenantInterceptor },
     { provide: APP_GUARD, useClass: IpThrottlerGuard },
     { provide: APP_GUARD, useClass: CsrfGuard },
     { provide: APP_GUARD, useClass: JwtAuthGuard },

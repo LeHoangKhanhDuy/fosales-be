@@ -2,6 +2,8 @@ import { Injectable } from '@nestjs/common';
 import type { User } from '@prisma/client';
 import type { FastifyReply } from 'fastify';
 import type { AuthUser } from '../../common/auth-user';
+import { companyScope } from '../../common/company-access';
+import { PrismaService } from '../../prisma/prisma.service';
 import { Errors } from '../../common/errors';
 import type { ClientInfo } from '../../common/http/client-info';
 import { AuditService } from '../audit/audit.service';
@@ -23,6 +25,7 @@ export interface AuthResult {
 @Injectable()
 export class AuthService {
   constructor(
+    private readonly db: PrismaService,
     private readonly users: UsersService,
     private readonly sessions: SessionsService,
     private readonly cache: SessionCacheService,
@@ -60,6 +63,7 @@ export class AuthService {
       throw Errors.accountDisabled();
     }
 
+    if (user.role !== 'super_admin') await companyScope(this.db, user.storeId);
     const rehashed = await this.passwords.rehashIfNeeded(user.passwordHash, dto.password);
     const fresh = await this.users.markLoginSuccess(user.id, rehashed);
     const { sessionId, result } = await this.issue(fresh, dto.remember ?? false, client, reply);
@@ -75,6 +79,7 @@ export class AuthService {
     const outcome = await this.sessions.rotate(refreshToken, client);
     if (outcome.status === 'ok') {
       const { session, user } = outcome;
+      if (user.role !== 'super_admin') await companyScope(this.db, user.storeId);
       return this.respond(user, session.id, outcome.refreshToken, session.remember, reply);
     }
     this.cookies.clear(reply);

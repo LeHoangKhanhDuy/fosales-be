@@ -1,0 +1,44 @@
+import {
+  IsBoolean,
+  IsDateString,
+  IsEmail,
+  IsIn,
+  IsUUID,
+  Length,
+  Matches,
+  MaxLength,
+  ValidateIf,
+} from 'class-validator';
+import { TrimName } from '../catalog/dto/shared';
+import { STRONG_PASSWORD, STRONG_PASSWORD_MESSAGE } from '../auth/dto/auth.dto';
+
+export class CompanyDto {
+  @ValidateIf((_, value) => value !== undefined)
+  @IsBoolean()
+  removeLogo?: boolean;
+  @TrimName() @Length(2, 150) name!: string;
+  @TrimName() @IsEmail() @MaxLength(254) email!: string;
+  @IsIn(['Dùng thử', 'Cơ bản', 'Nâng cao', 'Doanh nghiệp']) plan!: string;
+  @Matches(/^\d{4}-\d{2}-\d{2}$/) @IsDateString({ strict: true }) expires!: string;
+  @IsBoolean() active!: boolean;
+}
+
+export class BranchDto {
+  @IsUUID() companyId!: string;
+  @TrimName() @Length(2, 150) name!: string;
+  @TrimName() @Length(1, 64) code!: string;
+  @TrimName() @Length(1, 255) address!: string;
+  @IsBoolean() active!: boolean;
+}
+
+export class NewBranchDto extends BranchDto {
+  @ValidateIf((o) => o.username !== undefined || o.phone !== undefined || o.password !== undefined)
+  @Matches(/^[a-zA-Z][a-zA-Z0-9_.-]{2,63}$/)
+  username?: string;
+  @ValidateIf((o) => o.username !== undefined || o.phone !== undefined || o.password !== undefined)
+  @Matches(/^0\d{9}$/)
+  phone?: string;
+  @ValidateIf((o) => o.username !== undefined || o.phone !== undefined || o.password !== undefined)
+  @Matches(STRONG_PASSWORD, { message: STRONG_PASSWORD_MESSAGE })
+  password?: string;
+}

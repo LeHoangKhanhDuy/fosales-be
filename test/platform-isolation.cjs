@@ -1,0 +1,167 @@
+require('dotenv/config');
+process.env.LOG_LEVEL = 'silent';
+const assert = require('node:assert/strict');
+const { PrismaClient } = require('@prisma/client');
+assert.ok(['localhost', '127.0.0.1'].includes(new URL(process.env.DATABASE_URL).hostname));
+process.env.STORAGE_DRIVER = 'local';
+const db = new PrismaClient();
+const name = 'fosales_qa_' + require('node:crypto').randomBytes(6).toString('hex');
+process.env.UPLOAD_DIR = require('node:path').resolve('tmp', name);
+async function main() {
+  await db.$executeRawUnsafe('CREATE DATABASE ' + name);
+  let app;
+  try {
+    const u = new URL(process.env.DATABASE_URL);
+    u.pathname = '/' + name;
+    process.env.DATABASE_URL = u.href;
+    const exec = require('node:child_process').execFileSync;
+    exec(process.execPath, ['node_modules/prisma/build/index.js', 'migrate', 'deploy'], {
+      stdio: 'pipe',
+    });
+    process.env.SUPER_ADMIN_PASSWORD = require('node:crypto').randomUUID();
+    exec(process.execPath, [
+      '-r',
+      'ts-node/register/transpile-only',
+      'prisma/create-super-admin.ts',
+    ]);
+    const setup = require('../dist/app.setup');
+    const config = require('../dist/config/app-config').loadConfig();
+    app = await require('@nestjs/core').NestFactory.create(
+      require('../dist/app.module').AppModule,
+      setup.createAdapter(config),
+      { logger: ['error'], abortOnError: false },
+    );
+    await setup.configureApp(app, config);
+    await app.init();
+    async function request(path, session, body, status, method = body ? 'POST' : 'GET') {
+      const r = await app.inject({
+        method,
+        url: '/api/' + path,
+        headers: { origin: 'http://localhost:5173', ...session },
+        payload: body,
+      });
+      console.log(path, r.statusCode);
+      if (status ? status !== r.statusCode : r.statusCode >= 400) throw Error(r.body.slice(0, 500));
+      return path === 'auth/login'
+        ? {
+            cookie: r.cookies.map((c) => c.name + '=' + c.value).join('; '),
+            'x-csrf-token': r.json().csrfToken,
+          }
+        : r.json();
+    }
+    const root = await request('auth/login', null, {
+      username: 'superadmin',
+      password: process.env.SUPER_ADMIN_PASSWORD,
+    });
+    assert.deepEqual(await request('platform', root), []);
+    await request('products', root, null, 403);
+    const clients = [];
+    for (const i of [1, 2]) {
+      const data = {
+        name: 'Company ' + i,
+        email: 'test' + i + '@example.com',
+        plan: 'Dùng thử',
+        expires: '2030-12-31',
+        active: true,
+      };
+      const { id } = await request('platform/companies', root, data);
+      const auth = { username: 'company' + i, password: 'Testing123' };
+      const store = await request('platform/stores', root, {
+        companyId: id,
+        name: 'Store ' + i,
+        code: 'S' + i,
+        address: 'Address',
+        active: true,
+        ...auth,
+        phone: '098765432' + i,
+      });
+      const s = await request('auth/login', null, auth);
+      clients.push({ s, store, id, data });
+      await request('platform', s, null, 403);
+      assert.equal((await request('stores', s)).length, 1);
+      await request('products', s);
+      await request('orders', s);
+      await request('customers', s);
+      await request('units', s, { name: 'Test' + i });
+    }
+    const [a, b] = clients;
+    {
+      async function upload(company, file, status, id) {
+        const form = new FormData();
+        form.append('company', JSON.stringify(company));
+        form.append('logo', new Blob([file], { type: 'image/png' }), 'logo.png');
+        const body = new Response(form);
+        return request(
+          'platform/companies' + (id ? '/' + id : ''),
+          { ...root, 'content-type': body.headers.get('content-type') },
+          Buffer.from(await body.arrayBuffer()),
+          status,
+          id ? 'PATCH' : 'POST',
+        );
+      }
+      const png = await require('sharp')({
+        create: { width: 4, height: 4, channels: 3, background: 'red' },
+      })
+        .png()
+        .toBuffer();
+      const limit = 5 * 1024 * 1024;
+      const exact = Buffer.alloc(limit);
+      png.copy(exact);
+      const record = await upload({ ...a.data, email: 'logo@example.com' }, exact, 201);
+      assert.ok(record.logoVersion);
+      const path = 'platform/companies/' + record.id;
+      const readLogo = async (headers, status) => {
+        const res = await app.inject({ url: '/api/' + path + '/logo', headers });
+        assert.equal(res.statusCode, status);
+        if (status === 200) assert.equal(res.headers['content-type'], 'image/webp');
+      };
+      await readLogo(root, 200);
+      await readLogo(a.s, 403);
+      await upload(a.data, Buffer.alloc(limit + 1), 413, record.id);
+      await upload(a.data, Buffer.from('invalid'), 400, record.id);
+      const details = { ...a.data, email: 'logo@example.com' };
+      const unchanged = await request(path, root, details, 200, 'PATCH');
+      assert.equal(unchanged.logoVersion, record.logoVersion);
+      const replaced = await upload(details, png, 200, record.id);
+      assert.notEqual(replaced.logoVersion, record.logoVersion);
+      await request(path, root, { ...details, removeLogo: true }, 200, 'PATCH');
+      await readLogo(root, 404);
+    }
+
+    const [x, y] = await Promise.all(clients.map((c) => request('units', c.s)));
+    assert.ok(JSON.stringify(x).includes('Test1') && !JSON.stringify(x).includes('Test2'));
+    assert.ok(JSON.stringify(y).includes('Test2') && !JSON.stringify(y).includes('Test1'));
+    const file = require('node:crypto').randomUUID() + '.webp';
+    const storage = app.get(require('../dist/modules/uploads/storage.service').StorageService);
+    const path = await storage.put(a.id, file, Buffer.from('test'), 'image/webp');
+    try {
+      for (const [headers, status] of [
+        [a.s, 200],
+        [b.s, 404],
+        [{}, 401],
+      ]) {
+        assert.equal((await app.inject({ url: path, headers })).statusCode, status);
+      }
+    } finally {
+      const fs = require('node:fs');
+      const dir = require('node:path').resolve(process.env.UPLOAD_DIR, a.id);
+      fs.unlinkSync(require('node:path').join(dir, file));
+      fs.rmdirSync(dir);
+    }
+    await request('stores/' + b.store.id, a.s, { name: 'Test', code: 'TEST' }, 404, 'PATCH');
+    await request('platform/companies/' + a.id, root, { ...a.data, active: false }, 200, 'PATCH');
+    await request('units', a.s, null, 403);
+    await request('units', b.s);
+    require('node:fs').rmdirSync(process.env.UPLOAD_DIR);
+    console.log('ISOLATION OK');
+  } finally {
+    await app?.close();
+    await db.$executeRawUnsafe('DROP DATABASE ' + name + ' WITH (FORCE)');
+  }
+}
+main()
+  .catch((e) => {
+    console.error(e.message);
+    process.exitCode = 1;
+  })
+  .finally(() => db.$disconnect());

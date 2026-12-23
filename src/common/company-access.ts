@@ -1,0 +1,15 @@
+import { PrismaClient } from '@prisma/client';
+import { Errors } from './errors';
+
+export async function companyScope(db: PrismaClient, storeId: string | null) {
+  if (!storeId) throw Errors.forbidden();
+  const store = await db.store.findUnique({
+    where: { id: storeId },
+    select: { status: true, companyId: true, company: { select: { active: true, expires: true } } },
+  });
+  if (!store || store.status !== 'active') throw Errors.forbidden();
+  const company = store.company;
+  if (company && (!company.active || Date.now() >= company.expires.getTime() + 17 * 3600000))
+    throw Errors.forbidden();
+  return store.companyId;
+}
