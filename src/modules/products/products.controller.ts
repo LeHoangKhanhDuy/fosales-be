@@ -1,4 +1,5 @@
-import { Body, Controller, Get, HttpCode, Param, Patch, Post, Query } from '@nestjs/common';
+import { CatalogEvents } from './catalog-events';
+import { Body, Controller, Get, HttpCode, Param, Patch, Post, Query, Sse } from '@nestjs/common';
 import {
   ApiCookieAuth,
   ApiCreatedResponse,
@@ -44,6 +45,7 @@ const productId = () => Param('id', uuidOr(ProductErrors.notFound));
 @Controller('products')
 export class ProductsController {
   constructor(
+    private readonly events: CatalogEvents,
     private readonly products: ProductsService,
     private readonly commands: ProductCommandsService,
   ) {}
@@ -60,6 +62,11 @@ export class ProductsController {
   @ApiErrors(400, 401)
   stats(@CurrentUser() user: AuthUser, @Query() query: ProductStatsQueryDto) {
     return this.products.stats(user, query);
+  }
+
+  @Sse('events')
+  eventsStream(@CurrentUser() user: AuthUser) {
+    return this.events.stream(user);
   }
 
   @Get('sellable')

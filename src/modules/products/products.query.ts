@@ -35,7 +35,7 @@ function source(filter: ProductFilter) {
   if (filter.status) conditions.push(Prisma.sql`p.status = ${filter.status}::"ProductStatus"`);
   if (filter.stock) conditions.push(STOCK_CONDITIONS[filter.stock]);
   return Prisma.sql`FROM products p
-    LEFT JOIN product_stocks s ON s.product_id = p.id AND s.store_id = ${filter.storeId}::uuid
+    LEFT JOIN product_stocks s ON s.product_id = p.id AND s.store_id = ${filter.storeId || null}::uuid
     WHERE ${Prisma.join(conditions, ' AND ')}`;
 }
 

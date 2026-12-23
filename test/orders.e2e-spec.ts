@@ -498,6 +498,131 @@ describe('Trả hàng', () => {
   });
 });
 
+describe('Ca làm việc', () => {
+  it('áp dụng quỹ mặc định riêng theo cửa hàng và giữ số liệu ca đang mở', async () => {
+    const path = '/stores/current';
+    expect((await admin.call('patch', path, { cashFloat: -1 })).status).toBe(400);
+    expect((await admin.call('patch', path, { cashFloat: 500000 })).body.cashFloat).toBe(500000);
+    try {
+      expect((await outsider.call('get', path)).body.cashFloat).toBeNull();
+      expect((await cashier.call('post', '/shifts', { register: 'A', opening: 1 })).status).toBe(
+        400,
+      );
+      const opened = await cashier.call('post', '/shifts', { register: 'A' });
+      const close = '/shifts/' + opened.body.id + '/close';
+      const count = { counts: {}, version: 1, note: '' };
+      expect((await cashier.call('post', close, count)).status).toBe(409);
+      const reserve = '/shifts/' + opened.body.id + '/reserve';
+      expect(
+        (await cashier.call('post', reserve, { version: 1, counts: { 100000: 4 } })).status,
+      ).toBe(409);
+      expect(
+        (await cashier.call('post', reserve, { version: 1, counts: { 100000: 6 } })).status,
+      ).toBe(409);
+      expect(
+        (await cashier.call('post', reserve, { version: 1, counts: { 500000: 1.5 } })).status,
+      ).toBe(400);
+      expect((await cashier.call('post', close, { ...count, retained: 0 })).status).toBe(400);
+      expect(opened.body).toMatchObject({ opening: 500000, retained: 500000 });
+      await admin.call('patch', path, { cashFloat: 0 });
+      expect((await cashier.call('get', '/shifts/current')).body).toMatchObject({
+        opening: 500000,
+        retained: 500000,
+      });
+    } finally {
+      await data.prisma.workShift.deleteMany({
+        where: { storeId: await data.store(), register: 'A' },
+      });
+      await admin.call('patch', path, { cashFloat: null });
+    }
+  });
+
+  it('khóa đơn chờ, lưu nháp, kết hộ và tính tiền hoàn vào ca sau', async () => {
+    await admin.call('patch', '/stores/current', { cashFloat: 100000 });
+    const first = await cashier.call('post', '/shifts', { register: 'Quầy A' });
+    const url = '/shifts/' + first.body.id;
+    const ids = [first.body.id];
+    try {
+      const sale = await act(cashier, '/orders', {
+        items: [{ productId: pB, quantity: 1 }],
+        payments: [{ method: 'transfer', amount: 20000 }],
+        expectedTotal: 20000,
+      });
+      expect(sale.body.status).toBe('pending');
+      const reserve = await cashier.call('post', url + '/reserve', {
+        version: 2,
+        counts: { 50000: 2 },
+      });
+      expect(reserve.status).toBe(201);
+      const draft = { version: 3, counts: {}, note: '' };
+      expect((await cashier.call('put', url + '/draft', draft)).body.pending).toBe(1);
+      expect((await cashier.call('post', url + '/close', { ...draft, version: 4 })).status).toBe(
+        409,
+      );
+      await act(cashier, '/orders/' + sale.body.id + '/confirm-payment', { reference: 'SHIFT1' });
+      const closed = await manager.call('post', url + '/close', { ...draft, version: 5 });
+      expect(closed.body).toMatchObject({ revenue: 20000, expected: 100000, handover: 0 });
+      const next = await manager.call('post', '/shifts', { register: 'Quầy A' });
+      expect(next.status).toBe(201);
+      ids.push(next.body.id);
+      const refund = await act(manager, '/orders/' + sale.body.id + '/returns', {
+        lines: [{ orderLineId: sale.body.items[0].id, quantity: 1, restock: true }],
+        reason: 'Trả hàng',
+        refundMethod: 'cash',
+      });
+      expect(refund.status).toBe(201);
+      expect((await manager.call('get', '/shifts/current')).body).toMatchObject({
+        expected: 80000,
+        revenue: -20000,
+      });
+      expect((await cashier.call('get', url)).body.revenue).toBe(20000);
+    } finally {
+      await data.prisma.workShift.deleteMany({ where: { id: { in: ids } } });
+    }
+  });
+  it('ghi nhận tiền bán, chống đóng ca trùng và duyệt lệch quỹ', async () => {
+    await admin.call('patch', '/stores/current', { cashFloat: 500000 });
+    const opened = await cashier.call('post', '/shifts', { register: '01' });
+    expect(opened.status).toBe(201);
+    const url = '/shifts/' + opened.body.id;
+    try {
+      expect((await manager.call('post', '/shifts', { register: '01' })).status).toBe(409);
+      expect((await outsider.call('get', url)).status).toBe(404);
+      const sale = await place({ items: [{ productId: pB, quantity: 1 }] }, cashier);
+      expect(sale.status).toBe(201);
+      const entry = await cashier.call('post', url + '/entries', {
+        version: 2,
+        amount: -5000,
+        reason: 'Chi',
+      });
+      expect(entry.body.expected).toBe(495000 + sale.body.totals.total);
+      const reserve = await cashier.call('post', url + '/reserve', {
+        version: 3,
+        counts: { 500000: 1 },
+      });
+      expect(reserve.body.reserveConfirmedAt).toBeTruthy();
+      const body = { version: 4, counts: { 5000: 2 }, note: '' };
+      expect((await cashier.call('post', url + '/close', body)).status).toBe(409);
+      const closed = await cashier.call('post', url + '/close', { ...body, note: 'Lệch tiền' });
+      expect(closed.body).toMatchObject({
+        counted: 510000,
+        handover: 10000,
+        approvedAt: null,
+        reserveCounts: { 500000: 1 },
+        withdrawalCounts: { 5000: 2 },
+      });
+      expect((await cashier.call('post', url + '/close', body)).status).toBe(409);
+      expect((await cashier.call('post', url + '/approve', { version: 5 })).status).toBe(403);
+      expect(
+        (await manager.call('post', url + '/approve', { version: 5 })).body.approvedAt,
+      ).toBeTruthy();
+    } finally {
+      await data.prisma.shiftEntry.deleteMany({ where: { shiftId: opened.body.id } });
+      await data.prisma.workShift.delete({ where: { id: opened.body.id } });
+    }
+  });
+});
+
 describe('Đọc dữ liệu', () => {
   it.each([
     ['day', '2024-02-28T17:00:00.000Z', '2024-02-29T17:00:00.000Z'],
@@ -505,7 +630,10 @@ describe('Đọc dữ liệu', () => {
     ['quarter', '2023-12-31T17:00:00.000Z', '2024-03-31T17:00:00.000Z'],
     ['year', '2023-12-31T17:00:00.000Z', '2024-12-31T17:00:00.000Z'],
   ])('doanh thu theo kỳ %s dùng ranh giới ngày Việt Nam', async (period, from, to) => {
-    const report = await manager.call('get', `/statistics/revenue?period=${period}&date=2024-02-29`);
+    const report = await manager.call(
+      'get',
+      `/statistics/revenue?period=${period}&date=2024-02-29`,
+    );
     expect(report.status).toBe(200);
     expect(report.body).toMatchObject({ period, from, to, revenue: 0 });
   });

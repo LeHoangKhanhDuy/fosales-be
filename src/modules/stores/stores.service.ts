@@ -19,6 +19,7 @@ const STORE_SELECT = {
   receiptFooter: true,
   branchName: true,
   allowNegativeStock: true,
+  cashFloat: true,
   returnDays: true,
 } as const;
 

@@ -31,7 +31,7 @@ export class PasswordResetService {
 
   async request(dto: ForgotPasswordDto, client: ClientInfo) {
     const user = await this.users.findByLogin(dto.account);
-    if (!user || user.status !== 'active') {
+    if (!user || !user.phone || user.status !== 'active') {
       await this.audit.log('PASSWORD_RESET_REQUESTED', client, { meta: { matched: false } });
       return { maskedTarget: this.otp.decoyTarget(dto.account) };
     }

@@ -1,3 +1,4 @@
+import { recordShiftActivity } from '../shifts/shift-accounting';
 import { Injectable } from '@nestjs/common';
 import type { AuthUser } from '../../common/auth-user';
 import { nextDailyCode } from '../../common/daily-code';
@@ -145,6 +146,7 @@ export class ReturnsService {
             code,
             orderId,
             storeId: order.storeId,
+            shiftId: await recordShiftActivity(tx, order.storeId, user.id),
             refundTotal,
             cashRefund,
             refundMethod: dto.refundMethod,

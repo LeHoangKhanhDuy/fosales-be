@@ -10,7 +10,7 @@ const AUDIENCE = 'fosales-web';
 export interface AccessPayload {
   sub: string;
   role: Role;
-  storeId: string;
+  storeId: string | null;
   sid: string;
   iat: number;
   exp: number;

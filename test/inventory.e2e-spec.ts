@@ -74,6 +74,7 @@ beforeAll(async () => {
   const signedManager = await signIn('manager');
   manager = signedManager.client;
   managerId = signedManager.user.id;
+  if (!signedManager.user.storeId) throw new Error('Manager requires a store');
   storeId = signedManager.user.storeId;
   cashier = (await signIn('cashier')).client;
   ({

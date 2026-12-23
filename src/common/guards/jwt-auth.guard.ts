@@ -6,11 +6,14 @@ import type { FastifyRequest } from 'fastify';
 import { SessionCacheService } from '../../modules/auth/session-cache.service';
 import { TokensService } from '../../modules/auth/tokens.service';
 import { ACCESS_COOKIE, IS_PUBLIC_KEY } from '../constants';
+import { companyScope } from '../company-access';
+import { PrismaService } from '../../prisma/prisma.service';
 import { Errors } from '../errors';
 
 @Injectable()
 export class JwtAuthGuard implements CanActivate {
   constructor(
+    private readonly db: PrismaService,
     private readonly reflector: Reflector,
     private readonly tokens: TokensService,
     private readonly sessions: SessionCacheService,
@@ -36,7 +39,25 @@ export class JwtAuthGuard implements CanActivate {
       state?.active && state.userId === payload.sub && payload.iat >= state.passwordChangedAtSec;
     if (!state || !valid) throw Errors.sessionExpired();
 
-    req.user = { id: payload.sub, role: state.role, storeId: state.storeId, sid: payload.sid };
+    const platform = state.role === 'super_admin';
+    if (platform && !/^\/(api\/)?(auth|platform)(\/|$)/.test(req.routeOptions.url ?? ''))
+      throw Errors.forbidden();
+    const companyId = platform ? null : await companyScope(this.db, state.storeId, state.userId);
+    if (
+      !platform &&
+      !state.storeId &&
+      !/^\/(api\/)?(auth\/|stores$|(products|categories|units|uploads)(\/|$))/.test(
+        req.routeOptions.url ?? '',
+      )
+    )
+      throw Errors.forbidden();
+    req.user = {
+      id: payload.sub,
+      role: state.role,
+      storeId: state.storeId ?? '',
+      companyId,
+      sid: payload.sid,
+    };
     return true;
   }
 }

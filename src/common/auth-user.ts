@@ -4,6 +4,7 @@ export interface AuthUser {
   id: string;
   role: Role;
   storeId: string;
+  companyId?: string | null;
   sid: string;
 }
 

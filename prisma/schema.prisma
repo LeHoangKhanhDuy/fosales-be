@@ -8,6 +8,7 @@ datasource db {
 }
 
 enum Role {
+  super_admin
   admin
   manager
   cashier
@@ -132,7 +133,83 @@ enum CategoryStatus {
   inactive
 }
 
+model WorkShift {
+  id String @id @default(uuid()) @db.Uuid
+  number Int @unique @default(autoincrement())
+  storeId String @map("store_id") @db.Uuid
+  cashierId String @map("cashier_id") @db.Uuid
+  register String @db.VarChar(40)
+  opening Int
+  openedAt DateTime @default(now()) @map("opened_at")
+  closedAt DateTime? @map("closed_at")
+  closedBy String? @map("closed_by") @db.Uuid
+  approvedAt DateTime? @map("approved_at")
+  approvedBy String? @map("approved_by") @db.Uuid
+  counted Int?
+  retained Int @default(0)
+  reserveCounts Json? @map("reserve_counts")
+  reserveConfirmedAt DateTime? @map("reserve_confirmed_at")
+  withdrawalCounts Json? @map("withdrawal_counts")
+  note String @default("") @db.VarChar(500)
+  version Int @default(1)
+  store Store @relation(fields:[storeId],references:[id])
+  cashier User @relation(fields:[cashierId],references:[id])
+  orders Order[]
+  returns ReturnReceipt[]
+  entries ShiftEntry[]
+  @@index([storeId, openedAt])
+  @@map("work_shifts")
+}
+
+model ShiftEntry {
+  id String @id @default(uuid()) @db.Uuid
+  shiftId String @map("shift_id") @db.Uuid
+  amount Int
+  reason String @db.VarChar(200)
+  createdAt DateTime @default(now()) @map("created_at")
+  createdBy String @map("created_by") @db.Uuid
+  shift WorkShift @relation(fields:[shiftId],references:[id])
+  @@index([shiftId])
+  @@map("shift_entries")
+}
+
+model ServicePlan {
+  id String @id @default(uuid()) @db.Uuid
+  name String @unique @db.VarChar(40)
+  price Int?
+  legacyDays Int? @map("legacy_days") @ignore
+  billingCycle String? @map("billing_cycle") @db.VarChar(10)
+  legacyStart DateTime? @map("legacy_start_date") @db.Date @ignore
+  legacyEnd DateTime? @map("legacy_end_date") @db.Date @ignore
+  active Boolean @default(true)
+  companies Company[]
+  @@map("service_plans")
+}
+
+model Company {
+  adminUserId String? @unique @map("admin_user_id") @db.Uuid
+  adminUser User? @relation(fields: [adminUserId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  startDate DateTime? @map("start_date") @db.Date
+  servicePlan ServicePlan @relation(fields: [plan], references: [name], onUpdate: Cascade, onDelete: Restrict)
+  cancelled Boolean @default(false)
+  @@index([plan])
+  logo Bytes?
+  logoVersion String? @map("logo_version") @db.Uuid
+  id String @id @default(uuid()) @db.Uuid
+  name String @db.VarChar(150)
+  email String @unique @db.VarChar(254)
+  plan String @db.VarChar(40)
+  expires DateTime @db.Date
+  active Boolean @default(true)
+  stores Store[]
+  @@map("companies")
+}
+
 model Store {
+  companyId String? @map("company_id") @db.Uuid
+  company Company? @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  @@index([companyId])
+  shifts WorkShift[]
   id        String      @id @default(uuid()) @db.Uuid
   code      String      @unique
   name      String
@@ -142,6 +219,7 @@ model Store {
   receiptFooter String? @map("receipt_footer") @db.VarChar(255)
   branchName    String? @map("branch_name") @db.VarChar(100)
   allowNegativeStock Boolean @default(false) @map("allow_negative_stock")
+  cashFloat     Int?    @map("cash_float")
   returnDays    Int     @default(7) @map("return_days")
   status    StoreStatus @default(active)
   createdAt DateTime    @default(now()) @map("created_at")
@@ -158,12 +236,14 @@ model Store {
 }
 
 model User {
+  managedCompany Company?
+  shifts WorkShift[]
   id                String             @id @default(uuid()) @db.Uuid
   username          String             @unique
   phone             String             @unique
   name              String
   role              Role
-  storeId           String             @map("store_id") @db.Uuid
+  storeId           String?            @map("store_id") @db.Uuid
   passwordHash      String             @map("password_hash")
   status            UserStatus         @default(active)
   failedLoginCount  Int                @default(0) @map("failed_login_count")
@@ -172,7 +252,7 @@ model User {
   lastLoginAt       DateTime?          @map("last_login_at")
   createdAt         DateTime           @default(now()) @map("created_at")
   updatedAt         DateTime           @updatedAt @map("updated_at")
-  store             Store              @relation(fields: [storeId], references: [id])
+  store             Store?             @relation(fields: [storeId], references: [id], onDelete: Restrict)
   sessions          Session[]
   resetOtps         PasswordResetOtp[]
   auditLogs         AuditLog[]
@@ -796,6 +876,9 @@ enum OrderPaymentStatus {
 }
 
 model Order {
+  shiftId String? @map("shift_id") @db.Uuid
+  shift WorkShift? @relation(fields:[shiftId],references:[id])
+  @@index([shiftId])
   id              String             @id @default(uuid()) @db.Uuid
   code            String             @unique @db.VarChar(20)
   storeId         String             @map("store_id") @db.Uuid
@@ -908,6 +991,9 @@ model OrderPromotion {
 }
 
 model ReturnReceipt {
+  shiftId String? @map("shift_id") @db.Uuid
+  shift WorkShift? @relation(fields:[shiftId],references:[id])
+  @@index([shiftId])
   id              String             @id @default(uuid()) @db.Uuid
   code            String             @unique @db.VarChar(20)
   orderId         String             @map("order_id") @db.Uuid

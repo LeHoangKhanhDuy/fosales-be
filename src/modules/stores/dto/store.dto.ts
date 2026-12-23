@@ -2,6 +2,7 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import {
   IsBoolean,
+  IsDivisibleBy,
   IsInt,
   IsOptional,
   IsString,
@@ -22,6 +23,14 @@ const DigitsOrNull = () =>
   );
 
 export class UpdateStoreDto {
+  @ApiPropertyOptional({ type: Number, nullable: true, example: 500000, description: 'Mức tiền cố định giữ trong két của cửa hàng (VND)' })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(2147483647)
+  @IsDivisibleBy(1000, { message: 'Mức tiền giữ trong két phải là bội số của 1.000đ' })
+  cashFloat?: number | null;
+
   @ApiPropertyOptional({ example: 'hcm-01', description: 'Mã cửa hàng. Admin và manager được sửa.' })
   @ValidateIf((_dto, value) => value !== undefined)
   @Transform(({ value }) => typeof value === 'string' ? value.trim() : value)
@@ -87,6 +96,7 @@ export class UpdateStoreDto {
 }
 
 export class StoreDto {
+  @ApiProperty({ type: Number, nullable: true }) cashFloat!: number | null;
   @ApiProperty({ format: 'uuid' }) id!: string;
   @ApiProperty({ example: 'hcm-01' }) code!: string;
   @ApiProperty({ example: 'FoTech Mart Quận 1' }) name!: string;

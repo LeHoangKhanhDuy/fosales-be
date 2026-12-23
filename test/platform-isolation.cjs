@@ -1,0 +1,442 @@
+require('dotenv/config');
+process.env.LOG_LEVEL = 'silent';
+const assert = require('node:assert/strict');
+const { PrismaClient } = require('@prisma/client');
+assert.ok(['localhost', '127.0.0.1'].includes(new URL(process.env.DATABASE_URL).hostname));
+process.env.STORAGE_DRIVER = 'local';
+const db = new PrismaClient();
+const name = 'fosales_qa_' + require('node:crypto').randomBytes(6).toString('hex');
+process.env.UPLOAD_DIR = require('node:path').resolve('tmp', name);
+async function main() {
+  await db.$executeRawUnsafe('CREATE DATABASE ' + name);
+  let app;
+  try {
+    const u = new URL(process.env.DATABASE_URL);
+    u.pathname = '/' + name;
+    process.env.DATABASE_URL = u.href;
+    const exec = require('node:child_process').execFileSync;
+    exec(process.execPath, ['node_modules/prisma/build/index.js', 'migrate', 'deploy'], {
+      stdio: 'pipe',
+    });
+    process.env.SUPER_ADMIN_PASSWORD = require('node:crypto').randomUUID();
+    exec(process.execPath, [
+      '-r',
+      'ts-node/register/transpile-only',
+      'prisma/create-super-admin.ts',
+    ]);
+    const setup = require('../dist/app.setup');
+    const config = require('../dist/config/app-config').loadConfig();
+    app = await require('@nestjs/core').NestFactory.create(
+      require('../dist/app.module').AppModule,
+      setup.createAdapter(config),
+      { logger: ['error'], abortOnError: false },
+    );
+    await setup.configureApp(app, config);
+    await app.init();
+    async function request(path, session, body, status, method = body ? 'POST' : 'GET') {
+      const r = await app.inject({
+        method,
+        url: '/api/' + path,
+        headers: { origin: 'http://localhost:5173', ...session },
+        payload: body,
+      });
+      console.log(path, r.statusCode);
+      if (status ? status !== r.statusCode : r.statusCode >= 400) throw Error(r.body.slice(0, 500));
+      return path === 'auth/login'
+        ? {
+            cookie: r.cookies.map((c) => c.name + '=' + c.value).join('; '),
+            'x-csrf-token': r.json().csrfToken,
+          }
+        : r.json();
+    }
+    const root = await request('auth/login', null, {
+      username: 'superadmin',
+      password: process.env.SUPER_ADMIN_PASSWORD,
+    });
+    assert.deepEqual(await request('platform', root), []);
+    await request('products', root, null, 403);
+    assert.deepEqual(await request('platform/plans', root), []);
+    const planData = {
+      name: 'Dùng thử',
+      price: 0,
+      billingCycle: 'free',
+      active: true,
+    };
+    await request('platform/plans', root, { ...planData, startDate: '2032-01-01' }, 400);
+    await request('platform/plans', root, { ...planData, endDate: '2030-02-30' }, 400);
+    const plan = await request('platform/plans', root, planData, 201);
+    for (const billingCycle of ['monthly', 'yearly']) {
+      const row = await request(
+        'platform/plans',
+        root,
+        { name: billingCycle, billingCycle, active: true, price: 150000 },
+        201,
+      );
+      assert.equal(row.billingCycle, billingCycle);
+    }
+    const clients = [];
+    for (const i of [1, 2]) {
+      const data = {
+        name: 'Company ' + i,
+        email: 'test' + i + '@example.com',
+        plan: 'Dùng thử',
+        startDate: '2020-01-01',
+        expires: '2030-12-31',
+        active: true,
+      };
+      await request('platform/companies', root, data, 400);
+      const auth =
+        i === 1
+          ? { username: '7', password: '123456' }
+          : { username: '2 Cửa hàng @', password: 'x' };
+      const { id } = await request('platform/companies', root, {
+        ...data,
+        ...auth,
+        phone: '098765432' + i,
+      });
+      const s = await request('auth/login', null, auth);
+      assert.deepEqual(await request('stores', s), []);
+      await request('orders', s, null, 403);
+      await request('products', s);
+      await request('products/stats', s);
+      await request('categories', s);
+      await request('units', s);
+      const group = await request('categories', s, { name: 'Food' });
+      const pack = await request('units', s, { name: 'Pack' });
+      const entry = {
+        name: 'Coffee',
+        categoryId: group.id,
+        unitId: pack.id,
+        price: 15000,
+        costPrice: 0,
+        barcode: '9780306406157',
+        image: '/api/uploads/files/coffee.webp',
+      };
+      await request('products', s, { ...entry, initialStock: 1 }, 400);
+      const product = await request('products', s, entry, 201);
+      assert.equal(product.stock, 0);
+      const branchLogin =
+        i === 1 ? { username: 'FTM  @ 1', password: '!' } : { username: '9', password: '123456' };
+      const input = {
+        name: 'Store ' + i,
+        code: 'S' + i,
+        address: 'Address ' + i,
+        phone: '091234567' + i,
+        ...branchLogin,
+      };
+      if (i === 1) {
+        for (const invalid of [
+          { username: '   ' },
+          { password: '   ' },
+          { username: 'a'.repeat(65) },
+          { password: 'a'.repeat(129) },
+          { name: ' x ' },
+          { address: ' ' },
+          { code: ' ' },
+          { phone: '123' },
+        ])
+          await request('stores', s, { ...input, ...invalid }, 400);
+        await request('stores', s, { ...input, phone: '0987654321' }, 409);
+      }
+      await request('stores', s, { ...input, username: '7' }, 409);
+      assert.deepEqual(await request('stores', s), []);
+      const store = await request('stores', s, input, 201);
+      assert.equal(store.address, input.address);
+      const managerSession = await request('auth/login', null, branchLogin);
+      const managerUser = await request('auth/me', managerSession);
+      assert.equal(managerUser.role, 'manager');
+      const [shared] = await request('products/sellable', managerSession);
+      assert.equal(shared.id, product.id);
+      assert.equal(shared.stock, 0);
+      await request('products/bulk-delete', s, { ids: [product.id] }, 200);
+      assert.equal(managerUser.storeId, store.id);
+      await request('stores', managerSession, input, 403);
+      await request(
+        'stores/' + store.id + '/staff/' + managerUser.id,
+        s,
+        { newPassword: 'Other123' },
+        200,
+        'PATCH',
+      );
+      await request('auth/me', managerSession, null, 401);
+      await request('auth/login', null, { username: branchLogin.username, password: 'Other123' });
+      assert.equal((await request('auth/me', s)).storeId, store.id);
+      clients.push({ s, store, id, data });
+      await request('platform', s, null, 403);
+      assert.equal((await request('stores', s)).length, 1);
+      await request('products', s);
+      assert.deepEqual(await request('products/sellable', s), []);
+      assert.equal((await request('categories?withCount=true&status=active', s))[0].id, group.id);
+      await request('orders', s);
+      await request('customers', s);
+      await request('units', s, { name: 'Test' + i });
+    }
+    const [a, b] = clients;
+    {
+      const category = await request('categories', a.s, { name: 'Drinks' });
+      const unit = await request('units', a.s, { name: 'Bottle' });
+      const product = await request(
+        'products',
+        a.s,
+        {
+          name: 'Water',
+          categoryId: category.id,
+          unitId: unit.id,
+          price: 10000,
+          costPrice: 7000,
+          barcode: '4006381333931',
+          image: '/api/uploads/files/product.webp',
+          initialStock: 12,
+        },
+        201,
+      );
+      const login = { username: 'branch3', password: 'Testing123' };
+      const store = await request('stores', a.s, {
+        name: 'Second branch',
+        code: 'S3',
+        address: 'Address',
+        phone: '0987654323',
+        ...login,
+      });
+      const branch = await request('auth/login', null, login);
+      const staffPath = 'stores/' + store.id + '/staff';
+      const input = { name: 'Employee', phone: '0987654324', password: 'Testing123' };
+      await request(staffPath, a.s, { ...input, role: 'manager' }, 400);
+      const employee = await request(staffPath, a.s, { ...input, role: 'cashier' }, 201);
+      assert.equal(employee.role, 'cashier');
+      await request(staffPath + '/' + employee.id, a.s, { role: 'manager' }, 400, 'PATCH');
+      assert.deepEqual(
+        (await request(staffPath, branch)).map((row) => row.id),
+        [employee.id],
+      );
+      const staff = await request('stores/staff', a.s);
+      assert.deepEqual(
+        staff.map((row) => row.storeId).sort(),
+        [a.store.id, store.id, store.id].sort(),
+      );
+      await request('stores/staff', branch, null, 403);
+      assert.equal((await request('stores/staff', b.s)).length, 1);
+      const [item] = await request('products/sellable', branch);
+      for (const field of ['id', 'barcode', 'categoryId', 'unitId', 'price', 'image']) {
+        assert.equal(item[field], product[field], field);
+      }
+      assert.equal(item.stock, 0);
+      assert.equal((await request('products', branch)).items[0].id, product.id);
+      const path = 'products/' + product.id;
+      await app.listen(0, '127.0.0.1');
+      const origin = await app.getUrl();
+      const controller = new AbortController();
+      try {
+        const response = await fetch(origin + '/api/products/events', {
+          headers: { cookie: branch.cookie },
+          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]),
+        });
+        assert.equal(response.status, 200);
+        const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+        let buffer = '';
+        async function event() {
+          while (!buffer.includes('\n\n')) {
+            const { done, value } = await reader.read();
+            assert.ok(!done);
+            buffer += value;
+          }
+          const end = buffer.indexOf('\n\n');
+          const message = buffer.slice(0, end);
+          buffer = buffer.slice(end + 2);
+          return message;
+        }
+        assert.match(await event(), /data: ready/);
+        await request('units', b.s, { name: 'Other company' });
+        const next = event();
+        const quiet = new Promise((resolve) => setTimeout(() => resolve('quiet'), 250));
+        assert.equal(await Promise.race([next, quiet]), 'quiet');
+        await request(path, a.s, { price: 11000 }, 200, 'PATCH');
+        assert.match(await next, /data: changed/);
+        const added = await request(
+          'products',
+          a.s,
+          {
+            name: 'Juice',
+            categoryId: category.id,
+            unitId: unit.id,
+            price: 20000,
+            costPrice: 10000,
+            barcode: '5901234123457',
+            image: '/api/uploads/files/juice.webp',
+          },
+          201,
+        );
+        assert.match(await event(), /data: changed/);
+        const available = await request('products/sellable', branch);
+        assert.ok(available.some((row) => row.id === added.id && row.stock === 0));
+        assert.equal(available.find((row) => row.id === product.id).price, 11000);
+      } finally {
+        controller.abort();
+      }
+      assert.equal((await request(path, a.s)).stock, 12);
+      assert.deepEqual(await request('products/sellable', b.s), []);
+    }
+    {
+      async function upload(company, file, status, id) {
+        const form = new FormData();
+        form.append('company', JSON.stringify(company));
+        form.append('logo', new Blob([file], { type: 'image/png' }), 'logo.png');
+        const body = new Response(form);
+        return request(
+          'platform/companies' + (id ? '/' + id : ''),
+          { ...root, 'content-type': body.headers.get('content-type') },
+          Buffer.from(await body.arrayBuffer()),
+          status,
+          id ? 'PATCH' : 'POST',
+        );
+      }
+      const png = await require('sharp')({
+        create: { width: 4, height: 4, channels: 3, background: 'red' },
+      })
+        .png()
+        .toBuffer();
+      const limit = 5 * 1024 * 1024;
+      const exact = Buffer.alloc(limit);
+      png.copy(exact);
+      const record = await upload(
+        {
+          ...a.data,
+          email: 'logo@example.com',
+          username: 'logo',
+          phone: '0987654329',
+          password: 'abc',
+        },
+        exact,
+        201,
+      );
+      assert.ok(record.logoVersion);
+      const path = 'platform/companies/' + record.id;
+      const readLogo = async (headers, status) => {
+        const res = await app.inject({ url: '/api/' + path + '/logo', headers });
+        assert.equal(res.statusCode, status);
+        if (status === 200) assert.equal(res.headers['content-type'], 'image/webp');
+      };
+      await readLogo(root, 200);
+      await readLogo(a.s, 403);
+      await upload(a.data, Buffer.alloc(limit + 1), 413, record.id);
+      await upload(a.data, Buffer.from('invalid'), 400, record.id);
+      const details = { name: a.data.name, active: true, email: 'logo@example.com' };
+      const unchanged = await request(path, root, details, 200, 'PATCH');
+      assert.equal(unchanged.logoVersion, record.logoVersion);
+      const replaced = await upload(details, png, 200, record.id);
+      assert.notEqual(replaced.logoVersion, record.logoVersion);
+      await request(path, root, { ...details, removeLogo: true }, 200, 'PATCH');
+      await readLogo(root, 404);
+    }
+
+    const [x, y] = await Promise.all(clients.map((c) => request('units', c.s)));
+    assert.ok(JSON.stringify(x).includes('Test1') && !JSON.stringify(x).includes('Test2'));
+    assert.ok(JSON.stringify(y).includes('Test2') && !JSON.stringify(y).includes('Test1'));
+    const file = require('node:crypto').randomUUID() + '.webp';
+    const storage = app.get(require('../dist/modules/uploads/storage.service').StorageService);
+    const path = await storage.put(a.id, file, Buffer.from('test'), 'image/webp');
+    try {
+      for (const [headers, status] of [
+        [a.s, 200],
+        [b.s, 404],
+        [{}, 401],
+      ]) {
+        assert.equal((await app.inject({ url: path, headers })).statusCode, status);
+      }
+    } finally {
+      const fs = require('node:fs');
+      const dir = require('node:path').resolve(process.env.UPLOAD_DIR, a.id);
+      fs.unlinkSync(require('node:path').join(dir, file));
+      fs.rmdirSync(dir);
+    }
+    await request(
+      'stores/' + b.store.id,
+      a.s,
+      { name: 'Test', code: 'TEST', address: 'Other' },
+      404,
+      'PATCH',
+    );
+    const otherPath = 'platform/companies/' + b.id;
+    const account = (await request('platform', root)).find((row) => row.id === b.id).adminUser;
+    assert.deepEqual(account, { username: '2 cửa hàng @', phone: '0987654322' });
+    const edit = { name: b.data.name, email: b.data.email, active: true };
+    await request(otherPath, root, edit, 200, 'PATCH');
+    await request('auth/me', b.s);
+    await request(otherPath, root, { ...edit, newPassword: '   ' }, 400, 'PATCH');
+    await request(otherPath, root, { ...edit, phone: '123' }, 400, 'PATCH');
+    await request(otherPath, root, { ...edit, phone: '0987654321' }, 409, 'PATCH');
+    await request(otherPath, root, { ...edit, username: 'changed' }, 400, 'PATCH');
+    const phone = '0987654310';
+    await request(otherPath, root, { ...edit, phone }, 200, 'PATCH');
+    await request('auth/me', b.s);
+    const updated = (await request('platform', root)).find((row) => row.id === b.id);
+    assert.deepEqual(updated.adminUser, { username: account.username, phone });
+    await request(
+      otherPath,
+      root,
+      { ...edit, phone: '0987654311', newPassword: 'updated' },
+      200,
+      'PATCH',
+    );
+    await request('auth/me', b.s, null, 401);
+    await request('auth/login', null, { username: account.username, password: 'x' }, 401);
+    b.s = await request('auth/login', null, { username: account.username, password: 'updated' });
+    await request('auth/me', a.s);
+    const companyPath = 'platform/companies/' + a.id;
+    const profile = { name: a.data.name, email: a.data.email, active: true, expires: '2030-12-31' };
+    await request(companyPath, root, { ...profile, startDate: '2030-02-30' }, 400, 'PATCH');
+    await request(companyPath, root, { ...profile, startDate: '2030-01-01' }, 200, 'PATCH');
+    await request('units', a.s, null, 403);
+    await request('units', b.s);
+    await request(companyPath, root, { ...profile, startDate: '2020-01-01' }, 200, 'PATCH');
+    const planPath = 'platform/plans/' + plan.id;
+    await request('platform/plans', a.s, null, 403);
+    await request(companyPath, root, a.data, 400, 'PATCH');
+    await request(
+      companyPath + '/renew',
+      root,
+      { plan: planData.name, startDate: '2032-01-01', expires: '2031-01-02' },
+      400,
+    );
+    const renewed = { startDate: '2020-01-01', plan: planData.name, expires: '2031-01-01' };
+    await request(companyPath + '/renew', root, renewed, 201);
+    await request(companyPath + '/renew', root, renewed, 409);
+    await request(planPath, root, { ...planData, name: 'Gói mới', active: false }, 200, 'PATCH');
+    const company = (await request('platform', root)).find((row) => row.id === a.id);
+    assert.equal(company.plan, 'Gói mới');
+    assert.equal(company.expires, renewed.expires);
+    await request('units', a.s);
+    await request(
+      companyPath + '/renew',
+      root,
+      { startDate: '2020-01-01', plan: 'Gói mới', expires: '2032-01-01' },
+      400,
+    );
+    await request(companyPath + '/cancel', root, {}, 201);
+    await request('units', a.s, null, 403);
+    await request('units', b.s);
+    await request(planPath, root, planData, 200, 'PATCH');
+    await request(companyPath + '/renew', root, renewed, 201);
+    await request('units', a.s);
+    await request(
+      companyPath,
+      root,
+      { name: a.data.name, email: a.data.email, active: false },
+      200,
+      'PATCH',
+    );
+    await request('units', a.s, null, 403);
+    await request('units', b.s);
+    require('node:fs').rmdirSync(process.env.UPLOAD_DIR);
+    console.log('ISOLATION OK');
+  } finally {
+    await app?.close();
+    await db.$executeRawUnsafe('DROP DATABASE ' + name + ' WITH (FORCE)');
+  }
+}
+main()
+  .catch((e) => {
+    console.error(e.message);
+    process.exitCode = 1;
+  })
+  .finally(() => db.$disconnect());

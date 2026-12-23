@@ -1,3 +1,4 @@
+import { recordShiftActivity, touchOrderShift } from '../shifts/shift-accounting';
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type { AuthUser } from '../../common/auth-user';
@@ -80,6 +81,7 @@ export class OrderCommandsService {
             code,
             storeId: user.storeId,
             cashierId: user.id,
+            shiftId: await recordShiftActivity(tx, user.storeId, user.id),
             customerId: customer?.id ?? null,
             status,
             subtotal: totals.subtotal,
@@ -197,6 +199,7 @@ export class OrderCommandsService {
       if (await this.idempotency.claim(tx, user.id, key, 'order.confirm')) return null;
       const order = await lockOrder(tx, user, id);
       if (order.status !== 'pending') throw OrderErrors.invalidStatus(order.status);
+      await touchOrderShift(tx, order.shiftId);
       const pending = order.payments.filter((p) => p.status === 'pending');
       const target = dto.paymentId ? pending.find((p) => p.id === dto.paymentId) : pending[0];
       if (!target) throw OrderErrors.noPendingPayment();
@@ -246,6 +249,7 @@ export class OrderCommandsService {
         if (await this.idempotency.claim(tx, user.id, key, 'order.cancel')) return null;
         const order = await lockOrder(tx, user, id);
         const now = new Date();
+        await touchOrderShift(tx, order.shiftId);
         const sameDay = vnDay(order.createdAt) === vnDay(now);
         const cancellable =
           order.status === 'pending' ||
