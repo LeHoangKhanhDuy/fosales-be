@@ -33,13 +33,17 @@ async function main() {
     );
     await setup.configureApp(app, config);
     await app.init();
-    async function request(path, session, body, status, method = body ? 'POST' : 'GET') {
+    async function request(path, session, body, status, method = body ? 'POST' : 'GET', retry = true) {
       const r = await app.inject({
         method,
         url: '/api/' + path,
         headers: { origin: 'http://localhost:5173', ...session },
         payload: body,
       });
+      if (retry && path === 'auth/login' && r.statusCode === 429) {
+        await new Promise(resolve => setTimeout(resolve, (r.json().retryAfter + 1) * 1000));
+        return request(path, session, body, status, method, false);
+      }
       console.log(path, r.statusCode);
       if (status ? status !== r.statusCode : r.statusCode >= 400) throw Error(r.body.slice(0, 500));
       return path === 'auth/login'
@@ -224,6 +228,41 @@ async function main() {
       await request(staffPath, a.s, { ...input, role: 'manager' }, 400);
       const employee = await request(staffPath, a.s, { ...input, role: 'cashier' }, 201);
       assert.equal(employee.role, 'cashier');
+      const cashier = await request('auth/login', null, {
+        username: employee.username,
+        password: input.password,
+      });
+      for (const endpoint of [
+        'products',
+        'products/stats',
+        'products/options',
+        'products/' + product.id,
+        'categories',
+        'categories?status=inactive',
+        'units',
+        'inventory',
+        'suppliers',
+        'customers',
+        'promotions',
+        'orders/today',
+        'orders/stats',
+        'statistics/revenue',
+        'statistics/revenue/report',
+        'stores',
+        'purchase-orders',
+        'returns',
+      ])
+        await request(endpoint, cashier, null, 403);
+      await request('stores/current', cashier, { name: 'Denied' }, 403, 'PATCH');
+      for (const endpoint of [
+        'products/sellable',
+        'categories?status=active',
+        'stores/current',
+        'orders',
+        'membership',
+        'products/options?ids=' + product.id,
+      ])
+        await request(endpoint, cashier, null, 200);
       await request(staffPath + '/' + employee.id, a.s, { role: 'manager' }, 400, 'PATCH');
       assert.deepEqual(
         (await request(staffPath, branch)).map((row) => row.id),

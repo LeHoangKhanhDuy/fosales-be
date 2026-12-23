@@ -92,7 +92,8 @@ export class OrdersController {
   }
 
   @Get('today')
-  @ApiOkResponse({ description: 'Thẻ POS so với cùng giờ hôm qua' })
+  @ManagersOnly()
+  @ApiOkResponse({ description: 'Thống kê tổng quan so với cùng giờ hôm qua' })
   today(@CurrentUser() user: AuthUser) {
     return this.orders.today(user);
   }

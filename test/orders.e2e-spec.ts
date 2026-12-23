@@ -671,7 +671,8 @@ describe('Đọc dữ liệu', () => {
     const stats = await manager.call('get', '/orders/stats');
     expect(stats.body.revenue).toBeGreaterThan(0);
     expect(stats.body.byMethod.cash).toBeGreaterThan(0);
-    const today = await cashier.call('get', '/orders/today');
+    expect((await cashier.call('get', '/orders/today')).status).toBe(403);
+    const today = await manager.call('get', '/orders/today');
     expect(today.body.orders).toBeGreaterThan(0);
 
     const orders = await manager.call('get', `/customers/${customerId}/orders`);

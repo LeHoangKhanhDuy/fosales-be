@@ -255,7 +255,7 @@ describe('Phân quyền và POS', () => {
   it('thu ngân không thấy giá vốn và không được ghi', async () => {
     const product = await createProduct();
     const res = await cashier.call('get', `/products/${product.id}`);
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(403);
     expect(res.body).not.toHaveProperty('costPrice');
     const options = await cashier.call('get', `/products/options?ids=${product.id}`);
     expect(options.body).toHaveLength(1);

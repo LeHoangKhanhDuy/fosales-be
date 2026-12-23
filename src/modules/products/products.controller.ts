@@ -1,3 +1,4 @@
+import { Errors } from '../../common/errors';
 import { CatalogEvents } from './catalog-events';
 import { Body, Controller, Get, HttpCode, Param, Patch, Post, Query, Sse } from '@nestjs/common';
 import {
@@ -51,6 +52,7 @@ export class ProductsController {
   ) {}
 
   @Get()
+  @ManagersOnly()
   @ApiOkResponse({ type: ProductPageDto })
   @ApiErrors(400, 401)
   list(@CurrentUser() user: AuthUser, @Query() query: ProductListQueryDto) {
@@ -58,6 +60,7 @@ export class ProductsController {
   }
 
   @Get('stats')
+  @ManagersOnly()
   @ApiOkResponse({ type: ProductStatsDto })
   @ApiErrors(400, 401)
   stats(@CurrentUser() user: AuthUser, @Query() query: ProductStatsQueryDto) {
@@ -83,6 +86,7 @@ export class ProductsController {
   @ApiOkResponse({ type: [ProductOptionDto] })
   @ApiErrors(400, 401)
   options(@CurrentUser() user: AuthUser, @Query() query: ProductOptionsQueryDto) {
+    if (user.role === 'cashier' && !query.ids?.length) throw Errors.forbidden();
     return this.products.options(user, query);
   }
 
@@ -117,6 +121,7 @@ export class ProductsController {
   }
 
   @Get(':id')
+  @ManagersOnly()
   @ApiOkResponse({ type: ProductDto })
   @ApiErrors(401, 404)
   get(@CurrentUser() user: AuthUser, @productId() id: string) {
