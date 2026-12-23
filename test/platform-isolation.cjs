@@ -284,7 +284,21 @@ async function main() {
     await request(otherPath, root, edit, 200, 'PATCH');
     await request('auth/me', b.s);
     await request(otherPath, root, { ...edit, newPassword: '   ' }, 400, 'PATCH');
-    await request(otherPath, root, { ...edit, newPassword: 'updated' }, 200, 'PATCH');
+    await request(otherPath, root, { ...edit, phone: '123' }, 400, 'PATCH');
+    await request(otherPath, root, { ...edit, phone: '0987654321' }, 409, 'PATCH');
+    await request(otherPath, root, { ...edit, username: 'changed' }, 400, 'PATCH');
+    const phone = '0987654310';
+    await request(otherPath, root, { ...edit, phone }, 200, 'PATCH');
+    await request('auth/me', b.s);
+    const updated = (await request('platform', root)).find((row) => row.id === b.id);
+    assert.deepEqual(updated.adminUser, { username: account.username, phone });
+    await request(
+      otherPath,
+      root,
+      { ...edit, phone: '0987654311', newPassword: 'updated' },
+      200,
+      'PATCH',
+    );
     await request('auth/me', b.s, null, 401);
     await request('auth/login', null, { username: account.username, password: 'x' }, 401);
     b.s = await request('auth/login', null, { username: account.username, password: 'updated' });

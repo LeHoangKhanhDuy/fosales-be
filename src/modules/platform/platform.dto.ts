@@ -37,7 +37,7 @@ export class CompanyUpdateDto {
   @MaxLength(128)
   newPassword?: string;
 
-  @ValidateIf((o) => o.username !== undefined || o.phone !== undefined || o.password !== undefined)
+  @ValidateIf((o) => o.username !== undefined || o.password !== undefined)
   @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsString()
   @IsNotEmpty()
@@ -46,7 +46,7 @@ export class CompanyUpdateDto {
   @ValidateIf((o) => o.username !== undefined || o.phone !== undefined || o.password !== undefined)
   @Matches(/^0\d{9}$/)
   phone?: string;
-  @ValidateIf((o) => o.username !== undefined || o.phone !== undefined || o.password !== undefined)
+  @ValidateIf((o) => o.username !== undefined || o.password !== undefined)
   @IsString()
   @IsNotEmpty()
   @MaxLength(128)

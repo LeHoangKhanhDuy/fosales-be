@@ -82,7 +82,7 @@ export class PlatformService {
     id?: string,
     logo?: Uint8Array<ArrayBuffer>,
   ) {
-    if (newPassword && (!id || username || phone || password))
+    if (newPassword && (!id || username || password))
       throw new BadRequestException('Chỉ đặt lại mật khẩu cho quản trị viên hiện có');
     if (removeLogo && logo) throw new BadRequestException('Không thể vừa xóa vừa thay logo');
     if (!id && !(username && phone && password))
@@ -105,7 +105,7 @@ export class PlatformService {
     const passwordHash = secret ? await hashPassword(secret) : undefined;
     let resetUserId: string | undefined;
     const result = await this.write(async (tx) => {
-      if (id && newPassword && passwordHash) {
+      if (id && !username && (phone || newPassword)) {
         const company = await tx.company.findUniqueOrThrow({
           where: { id },
           select: { adminUserId: true },
@@ -113,22 +113,38 @@ export class PlatformService {
         if (!company.adminUserId) throw new BadRequestException('Công ty chưa có quản trị viên');
         const userId = company.adminUserId;
         const now = new Date();
-        await tx.user.update({
-          where: { id: userId, role: 'admin', managedCompany: { id } },
-          data: { passwordHash, passwordChangedAt: now, failedLoginCount: 0, lockedUntil: null },
-        });
-        await tx.session.updateMany({
-          where: { userId, revokedAt: null },
-          data: { revokedAt: now },
-        });
+        if (phone) {
+          const conflict = await tx.user.findUnique({
+            where: { username: phone },
+            select: { id: true },
+          });
+          if (conflict && conflict.id !== userId)
+            throw new ConflictException('Số điện thoại đã được sử dụng làm tên đăng nhập');
+          await tx.user.update({
+            where: { id: userId, role: 'admin', managedCompany: { id } },
+            data: { phone },
+          });
+        }
+        if (newPassword && passwordHash) {
+          await tx.user.update({
+            where: { id: userId, role: 'admin', managedCompany: { id } },
+            data: { passwordHash, passwordChangedAt: now, failedLoginCount: 0, lockedUntil: null },
+          });
+          await tx.session.updateMany({
+            where: { userId, revokedAt: null },
+            data: { revokedAt: now },
+          });
+        }
         await tx.passwordResetOtp.updateMany({
           where: { userId, usedAt: null },
           data: { usedAt: now },
         });
-        await tx.auditLog.create({
-          data: { action: 'PASSWORD_RESET', userId, meta: { source: 'platform', companyId: id } },
-        });
-        resetUserId = userId;
+        if (newPassword) {
+          await tx.auditLog.create({
+            data: { action: 'PASSWORD_RESET', userId, meta: { source: 'platform', companyId: id } },
+          });
+          resetUserId = userId;
+        }
       }
       let adminUserId: string | undefined;
       if (username && phone && passwordHash) {
