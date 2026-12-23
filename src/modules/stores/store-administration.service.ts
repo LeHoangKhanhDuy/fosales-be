@@ -136,25 +136,18 @@ export class StoreAdministrationService {
     });
   }
 
-  async createStaff(
-    actor: AuthUser,
-    storeId: string,
-    { name, phone, role, password }: StaffCreateDto,
-  ) {
+  async createStaff(actor: AuthUser, storeId: string, { name, phone, password }: StaffCreateDto) {
     await this.assertStore(actor, storeId);
     const passwordHash = await hashPassword(password);
-    const prefix =
-      role === 'manager'
-        ? 'store'
-        : new Intl.DateTimeFormat('sv-SE', {
-            timeZone: 'Asia/Ho_Chi_Minh',
-            year: 'numeric',
-            month: '2-digit',
-            day: '2-digit',
-          })
-            .format(new Date())
-            .replace(/-/g, '');
-    const digits = role === 'manager' ? 4 : 3;
+    const prefix = new Intl.DateTimeFormat('sv-SE', {
+      timeZone: 'Asia/Ho_Chi_Minh',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    })
+      .format(new Date())
+      .replace(/-/g, '');
+    const digits = 3;
     try {
       return await this.db.$transaction(async (tx) => {
         // All stores share the unique username namespace. Serialize allocation per prefix.
@@ -168,7 +161,7 @@ export class StoreAdministrationService {
           throw new ConflictException('Đã hết số thứ tự tài khoản cho tiền tố này');
         const username = prefix + String(sequence).padStart(digits, '0');
         return tx.user.create({
-          data: { name, phone, role, storeId, username, passwordHash },
+          data: { name, phone, role: 'cashier', storeId, username, passwordHash },
           select: staffSelect,
         });
       });
@@ -185,14 +178,14 @@ export class StoreAdministrationService {
     if (dto.storeId) await this.assertStore(actor, dto.storeId);
     const scope = this.staffScope(actor, storeId);
     const { newPassword, ...fields } = dto;
-    const assignment = !!newPassword || dto.storeId !== undefined || dto.role !== undefined;
+    const assignment = !!newPassword || dto.storeId !== undefined;
     if (assignment && actor.role !== 'admin') throw Errors.forbidden();
     if (Object.values(dto).every((v) => v === undefined)) throw Errors.emptyUpdate();
     const passwordHash = newPassword ? await hashPassword(newPassword) : undefined;
     try {
       const result = await this.db.$transaction(async (tx) => {
         const changed = await tx.user.updateMany({
-          where: { id, ...scope },
+          where: { id, ...scope, ...(dto.storeId && { role: 'cashier' }) },
           data: {
             ...fields,
             ...(passwordHash && {

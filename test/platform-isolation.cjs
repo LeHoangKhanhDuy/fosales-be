@@ -190,23 +190,30 @@ async function main() {
         },
         201,
       );
-      const store = await request('platform/stores', root, {
-        companyId: a.id,
+      const login = { username: 'branch3', password: 'Testing123' };
+      const store = await request('stores', a.s, {
         name: 'Second branch',
         code: 'S3',
         address: 'Address',
-        active: true,
-      });
-      const password = 'Testing123';
-      const manager = await request('stores/' + store.id + '/staff', a.s, {
-        name: 'Branch manager',
         phone: '0987654323',
-        role: 'manager',
-        password,
+        ...login,
       });
-      const branch = await request('auth/login', null, { username: manager.username, password });
+      const branch = await request('auth/login', null, login);
+      const staffPath = 'stores/' + store.id + '/staff';
+      const input = { name: 'Employee', phone: '0987654324', password: 'Testing123' };
+      await request(staffPath, a.s, { ...input, role: 'manager' }, 400);
+      const employee = await request(staffPath, a.s, { ...input, role: 'cashier' }, 201);
+      assert.equal(employee.role, 'cashier');
+      await request(staffPath + '/' + employee.id, a.s, { role: 'manager' }, 400, 'PATCH');
+      assert.deepEqual(
+        (await request(staffPath, branch)).map((row) => row.id),
+        [employee.id],
+      );
       const staff = await request('stores/staff', a.s);
-      assert.deepEqual(staff.map(row => row.storeId).sort(), [a.store.id, store.id].sort());
+      assert.deepEqual(
+        staff.map((row) => row.storeId).sort(),
+        [a.store.id, store.id, store.id].sort(),
+      );
       await request('stores/staff', branch, null, 403);
       assert.equal((await request('stores/staff', b.s)).length, 1);
       const [item] = await request('products/sellable', branch);

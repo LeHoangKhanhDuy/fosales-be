@@ -45,16 +45,16 @@ export class StaffCreateDto {
   @Matches(/^0\d{9}$/, { message: 'Số điện thoại phải gồm 10 chữ số, bắt đầu bằng 0' })
   phone!: string;
 
-  @ApiProperty({ enum: ['manager', 'cashier'] })
-  @IsIn(['manager', 'cashier'])
-  role!: 'manager' | 'cashier';
+  @ApiProperty({ enum: ['cashier'] })
+  @IsIn(['cashier'])
+  role!: 'cashier';
 
   @ApiProperty({ writeOnly: true })
   @Matches(STRONG_PASSWORD, { message: STRONG_PASSWORD_MESSAGE })
   password!: string;
 }
 
-export class StaffUpdateDto extends PartialType(OmitType(StaffCreateDto, ['password'] as const), {
+export class StaffUpdateDto extends PartialType(OmitType(StaffCreateDto, ['password', 'role'] as const), {
   skipNullProperties: false,
 }) {
   @ValidateIf((_, value) => value !== undefined)
