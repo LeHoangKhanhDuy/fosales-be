@@ -42,7 +42,13 @@ export class JwtAuthGuard implements CanActivate {
     const platform = state.role === 'super_admin';
     if (platform && !/^\/(api\/)?(auth|platform)(\/|$)/.test(req.routeOptions.url ?? ''))
       throw Errors.forbidden();
-    const companyId = platform ? null : await companyScope(this.db, state.storeId);
+    const companyId = platform ? null : await companyScope(this.db, state.storeId, state.userId);
+    if (
+      !platform &&
+      !state.storeId &&
+      !/^\/(api\/)?(auth\/|stores$)/.test(req.routeOptions.url ?? '')
+    )
+      throw Errors.forbidden();
     req.user = {
       id: payload.sub,
       role: state.role,

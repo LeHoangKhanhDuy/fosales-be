@@ -31,6 +31,20 @@ export class SubscriptionDto {
 }
 
 export class CompanyUpdateDto {
+  @ValidateIf((o) => o.username !== undefined || o.phone !== undefined || o.password !== undefined)
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(64)
+  username?: string;
+  @ValidateIf((o) => o.username !== undefined || o.phone !== undefined || o.password !== undefined)
+  @Matches(/^0\d{9}$/)
+  phone?: string;
+  @ValidateIf((o) => o.username !== undefined || o.phone !== undefined || o.password !== undefined)
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(128)
+  password?: string;
   @ValidateIf((_, v) => v !== undefined)
   @Matches(/^\d{4}-\d{2}-\d{2}$/)
   @IsDateString({ strict: true })
@@ -57,21 +71,4 @@ export class BranchDto {
   @TrimName() @Length(1, 64) code!: string;
   @TrimName() @Length(1, 255) address!: string;
   @IsBoolean() active!: boolean;
-}
-
-export class NewBranchDto extends BranchDto {
-  @ValidateIf((o) => o.username !== undefined || o.phone !== undefined || o.password !== undefined)
-  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
-  @IsString()
-  @IsNotEmpty()
-  @MaxLength(64)
-  username?: string;
-  @ValidateIf((o) => o.username !== undefined || o.phone !== undefined || o.password !== undefined)
-  @Matches(/^0\d{9}$/)
-  phone?: string;
-  @ValidateIf((o) => o.username !== undefined || o.phone !== undefined || o.password !== undefined)
-  @IsString()
-  @IsNotEmpty()
-  @MaxLength(128)
-  password?: string;
 }

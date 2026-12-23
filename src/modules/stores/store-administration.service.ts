@@ -45,6 +45,22 @@ export class StoreAdministrationService {
 
   async saveStore(actor: AuthUser, data: StoreIdentityDto, id?: string) {
     try {
+      if (!id && !actor.storeId && actor.companyId) {
+        const companyId = actor.companyId;
+        const store = await this.db.$transaction(async (tx) => {
+          const created = await tx.store.create({
+            data: { ...data, companyId: actor.companyId },
+            select: storeSelect,
+          });
+          await tx.user.updateMany({
+            where: { id: actor.id, storeId: null, managedCompany: { id: companyId } },
+            data: { storeId: created.id },
+          });
+          return created;
+        });
+        this.sessions.invalidateUser(actor.id);
+        return store;
+      }
       return id
         ? await this.db.store.update({
             where: { id, companyId: actor.companyId ?? null },

@@ -84,21 +84,21 @@ async function main() {
         expires: '2030-12-31',
         active: true,
       };
-      const { id } = await request('platform/companies', root, data);
+      await request('platform/companies', root, data, 400);
       const auth =
         i === 1
           ? { username: '7', password: '123456' }
           : { username: '2 Cửa hàng @', password: 'x' };
-      const store = await request('platform/stores', root, {
-        companyId: id,
-        name: 'Store ' + i,
-        code: 'S' + i,
-        address: 'Address',
-        active: true,
+      const { id } = await request('platform/companies', root, {
+        ...data,
         ...auth,
         phone: '098765432' + i,
       });
       const s = await request('auth/login', null, auth);
+      assert.deepEqual(await request('stores', s), []);
+      await request('products', s, null, 403);
+      const store = await request('stores', s, { name: 'Store ' + i, code: 'S' + i }, 201);
+      assert.equal((await request('auth/me', s)).storeId, store.id);
       clients.push({ s, store, id, data });
       await request('platform', s, null, 403);
       assert.equal((await request('stores', s)).length, 1);
@@ -113,16 +113,21 @@ async function main() {
     {
       const category = await request('categories', a.s, { name: 'Drinks' });
       const unit = await request('units', a.s, { name: 'Bottle' });
-      const product = await request('products', a.s, {
-        name: 'Water',
-        categoryId: category.id,
-        unitId: unit.id,
-        price: 10000,
-        costPrice: 7000,
-        barcode: '4006381333931',
-        image: '/api/uploads/files/product.webp',
-        initialStock: 12,
-      }, 201);
+      const product = await request(
+        'products',
+        a.s,
+        {
+          name: 'Water',
+          categoryId: category.id,
+          unitId: unit.id,
+          price: 10000,
+          costPrice: 7000,
+          barcode: '4006381333931',
+          image: '/api/uploads/files/product.webp',
+          initialStock: 12,
+        },
+        201,
+      );
       const store = await request('platform/stores', root, {
         companyId: a.id,
         name: 'Second branch',
@@ -174,15 +179,20 @@ async function main() {
         assert.equal(await Promise.race([next, quiet]), 'quiet');
         await request(path, a.s, { price: 11000 }, 200, 'PATCH');
         assert.match(await next, /data: changed/);
-        const added = await request('products', a.s, {
-          name: 'Juice',
-          categoryId: category.id,
-          unitId: unit.id,
-          price: 20000,
-          costPrice: 10000,
-          barcode: '5901234123457',
-          image: '/api/uploads/files/juice.webp',
-        }, 201);
+        const added = await request(
+          'products',
+          a.s,
+          {
+            name: 'Juice',
+            categoryId: category.id,
+            unitId: unit.id,
+            price: 20000,
+            costPrice: 10000,
+            barcode: '5901234123457',
+            image: '/api/uploads/files/juice.webp',
+          },
+          201,
+        );
         assert.match(await event(), /data: changed/);
         const available = await request('products/sellable', branch);
         assert.ok(available.some((row) => row.id === added.id && row.stock === 0));
@@ -215,7 +225,17 @@ async function main() {
       const limit = 5 * 1024 * 1024;
       const exact = Buffer.alloc(limit);
       png.copy(exact);
-      const record = await upload({ ...a.data, email: 'logo@example.com' }, exact, 201);
+      const record = await upload(
+        {
+          ...a.data,
+          email: 'logo@example.com',
+          username: 'logo',
+          phone: '0987654329',
+          password: 'abc',
+        },
+        exact,
+        201,
+      );
       assert.ok(record.logoVersion);
       const path = 'platform/companies/' + record.id;
       const readLogo = async (headers, status) => {

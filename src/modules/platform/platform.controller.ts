@@ -15,14 +15,7 @@ import {
 import { ApiTags, ApiConsumes } from '@nestjs/swagger';
 import { Roles } from '../../common/decorators/auth.decorators';
 import { PlansService } from './plans.service';
-import {
-  BranchDto,
-  CompanyDto,
-  NewBranchDto,
-  PlanDto,
-  SubscriptionDto,
-  CompanyUpdateDto,
-} from './platform.dto';
+import { BranchDto, CompanyDto, PlanDto, SubscriptionDto, CompanyUpdateDto } from './platform.dto';
 import { PlatformService } from './platform.service';
 
 @ApiTags('platform')
@@ -89,7 +82,7 @@ export class PlatformController {
   }
 
   @Post('stores')
-  createStore(@Body() input: NewBranchDto) {
+  createStore(@Body() input: BranchDto) {
     return this.service.branch(input);
   }
 

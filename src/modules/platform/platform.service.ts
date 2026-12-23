@@ -11,7 +11,7 @@ import { hashPassword } from '../../common/security/password';
 import { PrismaService } from '../../prisma/prisma.service';
 import { provision } from '../../prisma/tenant-schema';
 import { period, requireActivePlan } from './plans.service';
-import { CompanyDto, CompanyUpdateDto, NewBranchDto } from './platform.dto';
+import { CompanyDto, CompanyUpdateDto, BranchDto } from './platform.dto';
 
 const branchFields = {
   id: true,
@@ -70,12 +70,14 @@ export class PlatformService {
     return record.logo;
   }
 
-  company(
-    { removeLogo, ...input }: CompanyDto | CompanyUpdateDto,
+  async company(
+    { removeLogo, username, phone, password, ...input }: CompanyDto | CompanyUpdateDto,
     id?: string,
     logo?: Uint8Array<ArrayBuffer>,
   ) {
     if (removeLogo && logo) throw new BadRequestException('Không thể vừa xóa vừa thay logo');
+    if (!id && !(username && phone && password))
+      throw new BadRequestException('Cần tài khoản quản trị công ty');
     const image = logo
       ? { logo, logoVersion: randomUUID() }
       : removeLogo
@@ -90,14 +92,44 @@ export class PlatformService {
         : {}),
       email: input.email.toLowerCase(),
     };
+    const passwordHash = password ? await hashPassword(password) : undefined;
     return this.write(async (tx) => {
+      let adminUserId: string | undefined;
+      if (username && phone && passwordHash) {
+        const loginPhone = normalizePhone(username);
+        const conflict = await tx.user.findFirst({
+          where: { OR: [{ username: phone }, ...(loginPhone ? [{ phone: loginPhone }] : [])] },
+          select: { id: true },
+        });
+        if (conflict)
+          throw new ConflictException('Tên đăng nhập hoặc số điện thoại đã được sử dụng');
+        const admin = await tx.user.create({
+          data: {
+            name: input.name,
+            username: username.toLowerCase(),
+            phone,
+            passwordHash,
+            role: 'admin',
+          },
+          select: { id: true },
+        });
+        if (id) {
+          const linked = await tx.company.updateMany({
+            where: { id, adminUserId: null },
+            data: { adminUserId: admin.id },
+          });
+          if (!linked.count) throw new ConflictException('Công ty đã có quản trị viên');
+        } else {
+          adminUserId = admin.id;
+        }
+      }
       if (id)
         return tx.company.update({ where: { id }, data, select: { id: true, logoVersion: true } });
       if (!('plan' in input)) throw new BadRequestException('Vui lòng chọn gói dịch vụ');
       const dates = period(input.startDate, input.expires);
       await requireActivePlan(tx, input.plan, dates.expires);
       const row = await tx.company.create({
-        data: { ...data, plan: input.plan, ...dates },
+        data: { ...data, adminUserId, plan: input.plan, ...dates },
         select: { id: true, logoVersion: true },
       });
       await provision(tx, row.id);
@@ -105,42 +137,21 @@ export class PlatformService {
     });
   }
 
-  async branch(input: NewBranchDto, id?: string) {
-    const { name, code, address, active, companyId, username, phone, password } = input;
+  async branch(input: BranchDto, id?: string) {
+    const { name, code, address, active, companyId } = input;
     const data = {
       name,
       code,
       address,
       status: active ? ('active' as const) : ('inactive' as const),
     };
-    const passwordHash = password ? await hashPassword(password) : undefined;
     return this.write(async (tx) => {
       if (id) return tx.store.update({ where: { id, companyId }, data, select: { id: true } });
-      await tx.$queryRaw`SELECT id FROM companies WHERE id=${companyId}::uuid FOR UPDATE`;
-      const first = !(await tx.store.count({ where: { companyId } }));
-      if (first && !(username && phone && passwordHash))
-        throw new BadRequestException('Cửa hàng đầu tiên cần tài khoản quản trị công ty');
-      if (!first && username) throw new ConflictException('Công ty đã có cửa hàng đầu tiên');
       const store = await tx.store.create({ data: { ...data, companyId }, select: { id: true } });
-      if (first && username && phone && passwordHash) {
-        const loginPhone = normalizePhone(username);
-        const conflict = await tx.user.findFirst({
-          where: { OR: [{ username: phone }, ...(loginPhone ? [{ phone: loginPhone }] : [])] },
-          select: { id: true },
-        });
-        if (conflict)
-          throw new ConflictException('Tên đăng nhập hoặc số điện thoại trùng với tài khoản khác');
-        await tx.user.create({
-          data: {
-            name,
-            username: username.toLowerCase(),
-            phone,
-            passwordHash,
-            role: 'admin',
-            storeId: store.id,
-          },
-        });
-      }
+      await tx.user.updateMany({
+        where: { managedCompany: { id: companyId }, role: 'admin', storeId: null },
+        data: { storeId: store.id },
+      });
       return store;
     });
   }

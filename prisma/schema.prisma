@@ -187,6 +187,8 @@ model ServicePlan {
 }
 
 model Company {
+  adminUserId String? @unique @map("admin_user_id") @db.Uuid
+  adminUser User? @relation(fields: [adminUserId], references: [id], onDelete: Restrict, onUpdate: NoAction)
   startDate DateTime? @map("start_date") @db.Date
   servicePlan ServicePlan @relation(fields: [plan], references: [name], onUpdate: Cascade, onDelete: Restrict)
   cancelled Boolean @default(false)
@@ -234,6 +236,7 @@ model Store {
 }
 
 model User {
+  managedCompany Company?
   shifts WorkShift[]
   id                String             @id @default(uuid()) @db.Uuid
   username          String             @unique
