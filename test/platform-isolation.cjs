@@ -277,6 +277,18 @@ async function main() {
       fs.rmdirSync(dir);
     }
     await request('stores/' + b.store.id, a.s, { name: 'Test', code: 'TEST' }, 404, 'PATCH');
+    const otherPath = 'platform/companies/' + b.id;
+    const account = (await request('platform', root)).find((row) => row.id === b.id).adminUser;
+    assert.deepEqual(account, { username: '2 cửa hàng @', phone: '0987654322' });
+    const edit = { name: b.data.name, email: b.data.email, active: true };
+    await request(otherPath, root, edit, 200, 'PATCH');
+    await request('auth/me', b.s);
+    await request(otherPath, root, { ...edit, newPassword: '   ' }, 400, 'PATCH');
+    await request(otherPath, root, { ...edit, newPassword: 'updated' }, 200, 'PATCH');
+    await request('auth/me', b.s, null, 401);
+    await request('auth/login', null, { username: account.username, password: 'x' }, 401);
+    b.s = await request('auth/login', null, { username: account.username, password: 'updated' });
+    await request('auth/me', a.s);
     const companyPath = 'platform/companies/' + a.id;
     const profile = { name: a.data.name, email: a.data.email, active: true, expires: '2030-12-31' };
     await request(companyPath, root, { ...profile, startDate: '2030-02-30' }, 400, 'PATCH');

@@ -31,6 +31,12 @@ export class SubscriptionDto {
 }
 
 export class CompanyUpdateDto {
+  @ValidateIf((_, value) => value !== undefined)
+  @IsString()
+  @Matches(/\S/)
+  @MaxLength(128)
+  newPassword?: string;
+
   @ValidateIf((o) => o.username !== undefined || o.phone !== undefined || o.password !== undefined)
   @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsString()

@@ -1,3 +1,4 @@
+import { SessionCacheService } from '../auth/session-cache.service';
 import {
   BadRequestException,
   ConflictException,
@@ -24,13 +25,19 @@ const branchFields = {
 
 @Injectable()
 export class PlatformService {
-  constructor(private readonly db: PrismaService) {}
+  constructor(
+    private readonly db: PrismaService,
+    private readonly cache: SessionCacheService,
+  ) {}
 
   async list() {
     const companies = await this.db.company.findMany({
       orderBy: { name: 'asc' },
       omit: { logo: true },
-      include: { stores: { select: branchFields, orderBy: { code: 'asc' } } },
+      include: {
+        adminUser: { select: { username: true, phone: true } },
+        stores: { select: branchFields, orderBy: { code: 'asc' } },
+      },
     });
     return companies.flatMap(({ stores, startDate, expires, ...company }) => [
       {
@@ -71,10 +78,12 @@ export class PlatformService {
   }
 
   async company(
-    { removeLogo, username, phone, password, ...input }: CompanyDto | CompanyUpdateDto,
+    { removeLogo, username, phone, password, newPassword, ...input }: CompanyDto | CompanyUpdateDto,
     id?: string,
     logo?: Uint8Array<ArrayBuffer>,
   ) {
+    if (newPassword && (!id || username || phone || password))
+      throw new BadRequestException('Chỉ đặt lại mật khẩu cho quản trị viên hiện có');
     if (removeLogo && logo) throw new BadRequestException('Không thể vừa xóa vừa thay logo');
     if (!id && !(username && phone && password))
       throw new BadRequestException('Cần tài khoản quản trị công ty');
@@ -92,8 +101,35 @@ export class PlatformService {
         : {}),
       email: input.email.toLowerCase(),
     };
-    const passwordHash = password ? await hashPassword(password) : undefined;
-    return this.write(async (tx) => {
+    const secret = newPassword ?? password;
+    const passwordHash = secret ? await hashPassword(secret) : undefined;
+    let resetUserId: string | undefined;
+    const result = await this.write(async (tx) => {
+      if (id && newPassword && passwordHash) {
+        const company = await tx.company.findUniqueOrThrow({
+          where: { id },
+          select: { adminUserId: true },
+        });
+        if (!company.adminUserId) throw new BadRequestException('Công ty chưa có quản trị viên');
+        const userId = company.adminUserId;
+        const now = new Date();
+        await tx.user.update({
+          where: { id: userId, role: 'admin', managedCompany: { id } },
+          data: { passwordHash, passwordChangedAt: now, failedLoginCount: 0, lockedUntil: null },
+        });
+        await tx.session.updateMany({
+          where: { userId, revokedAt: null },
+          data: { revokedAt: now },
+        });
+        await tx.passwordResetOtp.updateMany({
+          where: { userId, usedAt: null },
+          data: { usedAt: now },
+        });
+        await tx.auditLog.create({
+          data: { action: 'PASSWORD_RESET', userId, meta: { source: 'platform', companyId: id } },
+        });
+        resetUserId = userId;
+      }
       let adminUserId: string | undefined;
       if (username && phone && passwordHash) {
         const loginPhone = normalizePhone(username);
@@ -135,6 +171,8 @@ export class PlatformService {
       await provision(tx, row.id);
       return row;
     });
+    if (resetUserId) this.cache.invalidateUser(resetUserId);
+    return result;
   }
 
   async branch(input: BranchDto, id?: string) {
