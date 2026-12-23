@@ -13,7 +13,8 @@ export async function provision(tx: Prisma.TransactionClient, id: string) {
     DECLARE r record;
     BEGIN
       CREATE SCHEMA ${schema};
-      FOR r IN SELECT typname FROM pg_type WHERE typnamespace='public'::regnamespace AND typtype='e' LOOP
+      FOR r IN SELECT typname FROM pg_type WHERE typnamespace='public'::regnamespace AND typtype='e'
+        AND typname IN ('Role','StoreStatus','UserStatus') LOOP
         EXECUTE format('CREATE DOMAIN ${schema}.%I AS public.%I', r.typname, r.typname);
       END LOOP;
       CREATE VIEW ${schema}.stores AS SELECT * FROM public.stores WHERE company_id='${id}'::uuid WITH CHECK OPTION;
@@ -22,6 +23,7 @@ export async function provision(tx: Prisma.TransactionClient, id: string) {
         AND tablename NOT IN ('_prisma_migrations','companies','service_plans','stores','users','sessions','password_reset_otps') LOOP
         EXECUTE format('CREATE TABLE ${schema}.%I (LIKE public.%I INCLUDING ALL)', r.tablename,r.tablename);
       END LOOP;
+      PERFORM public.bind_company_enums('${id}'::uuid);
       FOR r IN SELECT t.relname,c.conname,pg_get_constraintdef(c.oid) AS def
         FROM pg_constraint c JOIN pg_class t ON t.oid=c.conrelid
         WHERE c.contype='f' AND t.relnamespace='public'::regnamespace

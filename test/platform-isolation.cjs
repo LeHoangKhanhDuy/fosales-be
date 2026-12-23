@@ -103,6 +103,8 @@ async function main() {
       await request('platform', s, null, 403);
       assert.equal((await request('stores', s)).length, 1);
       await request('products', s);
+      assert.deepEqual(await request('products/sellable', s), []);
+      assert.deepEqual(await request('categories?withCount=true&status=active', s), []);
       await request('orders', s);
       await request('customers', s);
       await request('units', s, { name: 'Test' + i });
