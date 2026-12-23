@@ -10,7 +10,7 @@ import { normalizePhone } from '../../common/utils/mask';
 import { hashPassword } from '../../common/security/password';
 import { PrismaService } from '../../prisma/prisma.service';
 import { provision } from '../../prisma/tenant-schema';
-import { requireActivePlan } from './plans.service';
+import { period, requireActivePlan } from './plans.service';
 import { CompanyDto, CompanyUpdateDto, NewBranchDto } from './platform.dto';
 
 const branchFields = {
@@ -32,8 +32,13 @@ export class PlatformService {
       omit: { logo: true },
       include: { stores: { select: branchFields, orderBy: { code: 'asc' } } },
     });
-    return companies.flatMap(({ stores, expires, ...company }) => [
-      { ...company, kind: 'company', expires: expires.toISOString().slice(0, 10) },
+    return companies.flatMap(({ stores, startDate, expires, ...company }) => [
+      {
+        ...company,
+        kind: 'company',
+        startDate: startDate?.toISOString().slice(0, 10) ?? null,
+        expires: expires.toISOString().slice(0, 10),
+      },
       ...stores.map(({ status, ...store }) => ({
         ...store,
         kind: 'branch',
@@ -80,15 +85,19 @@ export class PlatformService {
       name: input.name,
       active: input.active,
       ...image,
+      ...(id && (input.startDate !== undefined || input.expires !== undefined)
+        ? period(input.startDate, input.expires)
+        : {}),
       email: input.email.toLowerCase(),
     };
     return this.write(async (tx) => {
       if (id)
         return tx.company.update({ where: { id }, data, select: { id: true, logoVersion: true } });
       if (!('plan' in input)) throw new BadRequestException('Vui lòng chọn gói dịch vụ');
-      await requireActivePlan(tx, input.plan, input.expires);
+      const dates = period(input.startDate, input.expires);
+      await requireActivePlan(tx, input.plan, dates.expires);
       const row = await tx.company.create({
-        data: { ...data, plan: input.plan, expires: new Date(input.expires) },
+        data: { ...data, plan: input.plan, ...dates },
         select: { id: true, logoVersion: true },
       });
       await provision(tx, row.id);

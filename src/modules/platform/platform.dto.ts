@@ -5,6 +5,7 @@ import {
   IsBoolean,
   IsDateString,
   IsEmail,
+  IsIn,
   IsInt,
   Min,
   Max,
@@ -19,17 +20,25 @@ import { TrimName } from '../catalog/dto/shared';
 export class PlanDto {
   @TrimName() @Length(1, 40) name!: string;
   @IsInt() @Min(0) @Max(2147483647) price!: number;
-  @Matches(/^\d{4}-\d{2}-\d{2}$/) @IsDateString({ strict: true }) startDate!: string;
-  @Matches(/^\d{4}-\d{2}-\d{2}$/) @IsDateString({ strict: true }) endDate!: string;
+  @IsIn(['free', 'monthly', 'yearly']) billingCycle!: 'free' | 'monthly' | 'yearly';
   @IsBoolean() active!: boolean;
 }
 
 export class SubscriptionDto {
+  @Matches(/^\d{4}-\d{2}-\d{2}$/) @IsDateString({ strict: true }) startDate!: string;
   @TrimName() @Length(1, 40) plan!: string;
   @Matches(/^\d{4}-\d{2}-\d{2}$/) @IsDateString({ strict: true }) expires!: string;
 }
 
 export class CompanyUpdateDto {
+  @ValidateIf((_, v) => v !== undefined)
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  @IsDateString({ strict: true })
+  startDate?: string;
+  @ValidateIf((_, v) => v !== undefined)
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  @IsDateString({ strict: true })
+  expires?: string;
   @ValidateIf((_, value) => value !== undefined)
   @IsBoolean()
   removeLogo?: boolean;
@@ -40,7 +49,6 @@ export class CompanyUpdateDto {
 
 export class CompanyDto extends CompanyUpdateDto {
   @TrimName() @Length(1, 40) plan!: string;
-  @Matches(/^\d{4}-\d{2}-\d{2}$/) @IsDateString({ strict: true }) expires!: string;
 }
 
 export class BranchDto {

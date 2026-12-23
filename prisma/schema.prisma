@@ -178,14 +178,16 @@ model ServicePlan {
   name String @unique @db.VarChar(40)
   price Int?
   legacyDays Int? @map("legacy_days") @ignore
-  startDate DateTime? @map("start_date") @db.Date
-  endDate DateTime? @map("end_date") @db.Date
+  billingCycle String? @map("billing_cycle") @db.VarChar(10)
+  legacyStart DateTime? @map("legacy_start_date") @db.Date @ignore
+  legacyEnd DateTime? @map("legacy_end_date") @db.Date @ignore
   active Boolean @default(true)
   companies Company[]
   @@map("service_plans")
 }
 
 model Company {
+  startDate DateTime? @map("start_date") @db.Date
   servicePlan ServicePlan @relation(fields: [plan], references: [name], onUpdate: Cascade, onDelete: Restrict)
   cancelled Boolean @default(false)
   @@index([plan])

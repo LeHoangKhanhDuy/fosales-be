@@ -59,19 +59,28 @@ async function main() {
     const planData = {
       name: 'Dùng thử',
       price: 0,
-      startDate: '2020-01-01',
-      endDate: '2031-01-01',
+      billingCycle: 'free',
       active: true,
     };
     await request('platform/plans', root, { ...planData, startDate: '2032-01-01' }, 400);
     await request('platform/plans', root, { ...planData, endDate: '2030-02-30' }, 400);
     const plan = await request('platform/plans', root, planData, 201);
+    for (const billingCycle of ['monthly', 'yearly']) {
+      const row = await request(
+        'platform/plans',
+        root,
+        { name: billingCycle, billingCycle, active: true, price: 150000 },
+        201,
+      );
+      assert.equal(row.billingCycle, billingCycle);
+    }
     const clients = [];
     for (const i of [1, 2]) {
       const data = {
         name: 'Company ' + i,
         email: 'test' + i + '@example.com',
         plan: 'Dùng thử',
+        startDate: '2020-01-01',
         expires: '2030-12-31',
         active: true,
       };
@@ -164,16 +173,22 @@ async function main() {
     }
     await request('stores/' + b.store.id, a.s, { name: 'Test', code: 'TEST' }, 404, 'PATCH');
     const companyPath = 'platform/companies/' + a.id;
+    const profile = { name: a.data.name, email: a.data.email, active: true, expires: '2030-12-31' };
+    await request(companyPath, root, { ...profile, startDate: '2030-02-30' }, 400, 'PATCH');
+    await request(companyPath, root, { ...profile, startDate: '2030-01-01' }, 200, 'PATCH');
+    await request('units', a.s, null, 403);
+    await request('units', b.s);
+    await request(companyPath, root, { ...profile, startDate: '2020-01-01' }, 200, 'PATCH');
     const planPath = 'platform/plans/' + plan.id;
     await request('platform/plans', a.s, null, 403);
     await request(companyPath, root, a.data, 400, 'PATCH');
     await request(
       companyPath + '/renew',
       root,
-      { plan: planData.name, expires: '2031-01-02' },
+      { plan: planData.name, startDate: '2032-01-01', expires: '2031-01-02' },
       400,
     );
-    const renewed = { plan: planData.name, expires: '2031-01-01' };
+    const renewed = { startDate: '2020-01-01', plan: planData.name, expires: '2031-01-01' };
     await request(companyPath + '/renew', root, renewed, 201);
     await request(companyPath + '/renew', root, renewed, 409);
     await request(planPath, root, { ...planData, name: 'Gói mới', active: false }, 200, 'PATCH');
@@ -181,7 +196,12 @@ async function main() {
     assert.equal(company.plan, 'Gói mới');
     assert.equal(company.expires, renewed.expires);
     await request('units', a.s);
-    await request(companyPath + '/renew', root, { plan: 'Gói mới', expires: '2032-01-01' }, 400);
+    await request(
+      companyPath + '/renew',
+      root,
+      { startDate: '2020-01-01', plan: 'Gói mới', expires: '2032-01-01' },
+      400,
+    );
     await request(companyPath + '/cancel', root, {}, 201);
     await request('units', a.s, null, 403);
     await request('units', b.s);
