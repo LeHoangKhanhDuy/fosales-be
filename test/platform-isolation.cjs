@@ -65,7 +65,9 @@ async function main() {
         active: true,
       };
       const { id } = await request('platform/companies', root, data);
-      const auth = { username: 'company' + i, password: 'Testing123' };
+      const auth = i === 1
+        ? { username: '7', password: '123456' }
+        : { username: '2 Cửa hàng @', password: 'x' };
       const store = await request('platform/stores', root, {
         companyId: id,
         name: 'Store ' + i,

@@ -1,4 +1,7 @@
+import { Transform } from 'class-transformer';
 import {
+  IsNotEmpty,
+  IsString,
   IsBoolean,
   IsDateString,
   IsEmail,
@@ -10,7 +13,6 @@ import {
   ValidateIf,
 } from 'class-validator';
 import { TrimName } from '../catalog/dto/shared';
-import { STRONG_PASSWORD, STRONG_PASSWORD_MESSAGE } from '../auth/dto/auth.dto';
 
 export class CompanyDto {
   @ValidateIf((_, value) => value !== undefined)
@@ -33,12 +35,17 @@ export class BranchDto {
 
 export class NewBranchDto extends BranchDto {
   @ValidateIf((o) => o.username !== undefined || o.phone !== undefined || o.password !== undefined)
-  @Matches(/^[a-zA-Z][a-zA-Z0-9_.-]{2,63}$/)
+  @Transform(({ value }) => typeof value === 'string' ? value.trim() : value)
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(64)
   username?: string;
   @ValidateIf((o) => o.username !== undefined || o.phone !== undefined || o.password !== undefined)
   @Matches(/^0\d{9}$/)
   phone?: string;
   @ValidateIf((o) => o.username !== undefined || o.phone !== undefined || o.password !== undefined)
-  @Matches(STRONG_PASSWORD, { message: STRONG_PASSWORD_MESSAGE })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(128)
   password?: string;
 }

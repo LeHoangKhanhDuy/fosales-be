@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { Prisma } from '@prisma/client';
+import { normalizePhone } from '../../common/utils/mask';
 import { hashPassword } from '../../common/security/password';
 import { PrismaService } from '../../prisma/prisma.service';
 import { provision } from '../../prisma/tenant-schema';
@@ -103,6 +104,12 @@ export class PlatformService {
       if (!first && username) throw new ConflictException('Công ty đã có cửa hàng đầu tiên');
       const store = await tx.store.create({ data: { ...data, companyId }, select: { id: true } });
       if (first && username && phone && passwordHash) {
+        const loginPhone = normalizePhone(username);
+        const conflict = await tx.user.findFirst({
+          where: { OR: [{ username: phone }, ...(loginPhone ? [{ phone: loginPhone }] : [])] },
+          select: { id: true },
+        });
+        if (conflict) throw new ConflictException('Tên đăng nhập hoặc số điện thoại trùng với tài khoản khác');
         await tx.user.create({
           data: {
             name,
