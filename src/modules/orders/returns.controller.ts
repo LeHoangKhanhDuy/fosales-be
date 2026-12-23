@@ -2,8 +2,8 @@ import { Controller, Get, Param, Query } from '@nestjs/common';
 import { ApiCookieAuth, ApiOkResponse, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import type { AuthUser } from '../../common/auth-user';
 import { ACCESS_COOKIE } from '../../common/constants';
-import { CurrentUser } from '../../common/decorators/auth.decorators';
-import { ManagersOnly, uuidOr } from '../../common/decorators/managers-only.decorator';
+import { CurrentUser, Roles } from '../../common/decorators/auth.decorators';
+import { uuidOr } from '../../common/decorators/managers-only.decorator';
 import { ReturnListQueryDto } from './dto/order-query.dto';
 import { OrderErrors } from './orders.errors';
 import { OrdersService } from './orders.service';
@@ -11,7 +11,7 @@ import { OrdersService } from './orders.service';
 @ApiTags('returns')
 @ApiCookieAuth(ACCESS_COOKIE)
 @ApiSecurity('csrf')
-@ManagersOnly()
+@Roles('admin', 'manager', 'cashier')
 @Controller('returns')
 export class ReturnsController {
   constructor(private readonly orders: OrdersService) {}

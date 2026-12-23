@@ -10,7 +10,7 @@ import {
 import type { AuthUser } from '../../common/auth-user';
 import { ACCESS_COOKIE } from '../../common/constants';
 import { ApiErrors } from '../../common/decorators/api-errors.decorator';
-import { Client, CurrentUser } from '../../common/decorators/auth.decorators';
+import { Client, CurrentUser, Roles } from '../../common/decorators/auth.decorators';
 import { ManagersOnly, uuidOr } from '../../common/decorators/managers-only.decorator';
 import type { ClientInfo } from '../../common/http/client-info';
 import { parseIdempotencyKey } from '../idempotency/idempotency.service';
@@ -157,7 +157,8 @@ export class OrdersController {
   }
 
   @Post(':id/returns')
-  @ManagersOnly(404, 409)
+  @Roles('admin', 'manager', 'cashier')
+  @ApiErrors(403, 404, 409)
   @IdempotencyHeader()
   @ApiCreatedResponse({ description: 'Phiếu trả hàng' })
   createReturn(

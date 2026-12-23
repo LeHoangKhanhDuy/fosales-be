@@ -250,11 +250,13 @@ async function main() {
         'statistics/revenue/report',
         'stores',
         'purchase-orders',
-        'returns',
+        'purchase-orders/summary',
+        'goods-receipts',
       ])
         await request(endpoint, cashier, null, 403);
       await request('stores/current', cashier, { name: 'Denied' }, 403, 'PATCH');
       for (const endpoint of [
+        'returns',
         'products/sellable',
         'categories?status=active',
         'stores/current',
@@ -263,6 +265,10 @@ async function main() {
         'products/options?ids=' + product.id,
       ])
         await request(endpoint, cashier, null, 200);
+      await request('purchase-orders/receiving/scan/MISSING', cashier, null, 404);
+      await request('purchase-orders/' + product.id, cashier, null, 404);
+      await request('returns/' + product.id, cashier, null, 404);
+      await request('orders/' + product.id + '/returns', cashier, {}, 400);
       await request(staffPath + '/' + employee.id, a.s, { role: 'manager' }, 400, 'PATCH');
       assert.deepEqual(
         (await request(staffPath, branch)).map((row) => row.id),

@@ -173,17 +173,17 @@ it('lọc danh sách tiếp nhận trước khi phân trang và giữ bước đ
     `/purchase-orders?receivingOnly=true&tab=all&keyword=${order.code}&pageSize=1`)).body;
   expect(await queue()).toMatchObject({ total: 0, items: [], tabCounts: { all: 0 } });
   expect((await manager.call('put', `/purchase-orders/${order.id}/delivery-note`, { supplierDocNo: code })).status).toBe(200);
-  expect((await manager.call('get', `/purchase-orders/receiving/scan/${code}`)).body.id).toBe(order.id);
+  expect((await cashier.call('get', `/purchase-orders/receiving/scan/${code}`)).body.id).toBe(order.id);
   const url = `/purchase-orders/${order.id}/receiving`;
   const initial = { ...draft(product.id), step: 'check-in' };
-  expect((await manager.call('put', url, initial, { headers: { 'If-Match': '0' } })).body.version).toBe(1);
+  expect((await cashier.call('put', url, initial, { headers: { 'If-Match': '0' } })).body.version).toBe(1);
   expect(await queue()).toMatchObject({ total: 1, items: [{ id: order.id, receivingStep: 'check-in' }] });
-  expect((await manager.call('put', url, draft(product.id, 1), { headers: { 'If-Match': '1' } })).body.version).toBe(2);
+  expect((await cashier.call('put', url, draft(product.id, 1), { headers: { 'If-Match': '1' } })).body.version).toBe(2);
   expect(await queue()).toMatchObject({ items: [{ receivingStep: 'count' }] });
-  expect((await manager.call('get', `/purchase-orders/${order.id}`)).body.draftReceipt.lines[0].scannedQty).toBe(1);
-  expect((await receive(order.id, [line(product.id, 2)])).body.order.status).toBe('completed');
+  expect((await cashier.call('get', `/purchase-orders/${order.id}`)).body.draftReceipt.lines[0].scannedQty).toBe(1);
+  expect((await receive(order.id, [line(product.id, 2)], {}, key(), cashier)).body.order.status).toBe('completed');
   expect(await queue()).toMatchObject({ total: 1, items: [{ status: 'completed', receivingStep: null }] });
-  expect((await manager.call('get', `/purchase-orders/receiving/scan/${code}`)).status).toBe(404);
+  expect((await cashier.call('get', `/purchase-orders/receiving/scan/${code}`)).status).toBe(404);
 });
 
 it('giữ ảnh hàng lỗi trên đúng dòng khi mở lại bản nháp và phiếu nhập', async () => {

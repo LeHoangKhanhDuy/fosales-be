@@ -420,7 +420,7 @@ describe('Trả hàng', () => {
     const stockA = await stockOf(pA);
     const stockB = await stockOf(pB);
 
-    expect((await act(cashier, `/orders/${order.id}/returns`, {})).status).toBe(403);
+    expect((await act(cashier, `/orders/${order.id}/returns`, {})).status).toBe(400);
     const over = await act(manager, `/orders/${order.id}/returns`, {
       lines: [{ orderLineId: lineA.id, quantity: 3, restock: true }],
       reason: 'Thử',
@@ -428,7 +428,7 @@ describe('Trả hàng', () => {
     });
     expect(over.body.code).toBe('RETURN_LINE_INVALID');
 
-    const partial = await act(manager, `/orders/${order.id}/returns`, {
+    const partial = await act(cashier, `/orders/${order.id}/returns`, {
       lines: [{ orderLineId: lineA.id, quantity: 1, restock: true }],
       reason: 'Sản phẩm lỗi',
       refundMethod: 'cash',
