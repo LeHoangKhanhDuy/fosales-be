@@ -59,11 +59,22 @@ export class StoreAdministrationService {
     try {
       const store = await this.db.$transaction(async (tx) => {
         const conflict = await tx.user.findFirst({
-          where: { OR: [{ username: phone }, ...(loginPhone ? [{ phone: loginPhone }] : [])] },
-          select: { id: true },
+          where: {
+            OR: [
+              { username },
+              { phone },
+              { username: phone },
+              ...(loginPhone ? [{ phone: loginPhone }] : []),
+            ],
+          },
+          select: { username: true, phone: true },
         });
-        if (conflict)
-          throw new ConflictException('Tên đăng nhập hoặc số điện thoại đã được sử dụng');
+        if (conflict) {
+          const taken = conflict.username === username || conflict.phone === loginPhone;
+          throw new ConflictException(
+            taken ? 'Tên đăng nhập đã được sử dụng' : 'Số điện thoại đã được sử dụng',
+          );
+        }
         const created = await tx.store.create({
           data: { name, code, address, phone, companyId },
           select: storeSelect,

@@ -1,3 +1,4 @@
+import { Transform } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional, OmitType, PartialType } from '@nestjs/swagger';
 import { IsIn, IsUUID, Length, Matches, ValidateIf } from 'class-validator';
 import { STRONG_PASSWORD, STRONG_PASSWORD_MESSAGE } from '../../auth/dto/auth.dto';
@@ -20,9 +21,18 @@ export class StoreIdentityDto {
 }
 
 export class CreateStoreDto extends StoreIdentityDto {
-  @TrimName() @Length(1, 64) username!: string;
-  @Matches(/^0\d{9}$/) phone!: string;
-  @ApiProperty({ writeOnly: true }) @Length(1, 128) @Matches(/\S/) password!: string;
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @Length(1, 64, { message: 'Tên đăng nhập phải có từ 1 đến 64 ký tự' })
+  @Matches(/^[^\r\n\x00]+$/, { message: 'Tên đăng nhập không hợp lệ' })
+  username!: string;
+  @Matches(/^0\d{9}$/, { message: 'Số điện thoại phải gồm 10 chữ số, bắt đầu bằng 0' })
+  phone!: string;
+  @ApiProperty({ writeOnly: true })
+  @Length(1, 128, { message: 'Mật khẩu phải có từ 1 đến 128 ký tự' })
+  @Matches(/^[^\r\n\x00]*[^\s\x00][^\r\n\x00]*$/, {
+    message: 'Mật khẩu không được để trống hoặc chỉ chứa khoảng trắng',
+  })
+  password!: string;
 }
 
 export class StaffCreateDto {

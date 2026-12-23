@@ -115,7 +115,8 @@ async function main() {
       await request('products', s, { ...entry, initialStock: 1 }, 400);
       const product = await request('products', s, entry, 201);
       assert.equal(product.stock, 0);
-      const branchLogin = { username: 'branch' + i, password: 'Branch123' };
+      const branchLogin =
+        i === 1 ? { username: 'FTM  @ 1', password: '!' } : { username: '9', password: '123456' };
       const input = {
         name: 'Store ' + i,
         code: 'S' + i,
@@ -123,6 +124,20 @@ async function main() {
         phone: '091234567' + i,
         ...branchLogin,
       };
+      if (i === 1) {
+        for (const invalid of [
+          { username: '   ' },
+          { password: '   ' },
+          { username: 'a'.repeat(65) },
+          { password: 'a'.repeat(129) },
+          { name: ' x ' },
+          { address: ' ' },
+          { code: ' ' },
+          { phone: '123' },
+        ])
+          await request('stores', s, { ...input, ...invalid }, 400);
+        await request('stores', s, { ...input, phone: '0987654321' }, 409);
+      }
       await request('stores', s, { ...input, username: '7' }, 409);
       assert.deepEqual(await request('stores', s), []);
       const store = await request('stores', s, input, 201);
