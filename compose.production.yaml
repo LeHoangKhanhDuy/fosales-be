@@ -1,0 +1,77 @@
+name: fosales-prod
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: ${DB_ROOT_PASSWORD:?Generate DB_ROOT_PASSWORD}
+      APP_PASSWORD: ${DB_PASSWORD:?Generate DB_PASSWORD}
+    volumes:
+      - database:/var/lib/postgresql/data
+      - ./deploy/init-db.sh:/docker-entrypoint-initdb.d/10-app.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d fosales"]
+      interval: 5s
+      timeout: 4s
+      retries: 20
+    networks: [private]
+
+  api:
+    build: .
+    restart: unless-stopped
+    init: true
+    command: ["node", "dist/main.js"]
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      DATABASE_URL: postgresql://fosales:${DB_PASSWORD:?required}@db:5432/fosales?schema=public&connection_limit=5
+      JWT_SECRET: ${JWT_SECRET:?Generate JWT_SECRET}
+      COOKIE_DOMAIN: ""
+      CORS_ORIGINS: https://${DOMAIN:?Set DOMAIN}
+      ACCESS_TTL: 15m
+      REFRESH_TTL_REMEMBER: 30d
+      REFRESH_TTL_SESSION: 12h
+      TRUST_PROXY: "1"
+      LOG_LEVEL: info
+      OPEN_SWAGGER: "false"
+      STORAGE_DRIVER: local
+      UPLOAD_DIR: /app/uploads
+    volumes:
+      - uploads:/app/uploads
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks: [private, web]
+
+  gateway:
+    build:
+      context: ${FE_DIR:-../FoSale-Management}
+      dockerfile: Dockerfile.production
+    restart: unless-stopped
+    environment:
+      DOMAIN: ${DOMAIN:?Set DOMAIN}
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - tls:/data
+      - caddy_config:/config
+    networks: [web]
+
+networks:
+  private:
+    internal: true
+  web:
+volumes:
+  database:
+  uploads:
+  tls:
+  caddy_config:

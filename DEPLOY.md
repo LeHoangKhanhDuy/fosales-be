@@ -1,0 +1,173 @@
+# Triển khai FoSales trên một VPS
+
+Dùng máy Linux có Docker Engine và Compose v2 hỗ trợ `up --wait`. Hướng dẫn giả định Ubuntu, Bash, quyền chạy Docker, hai repository cùng cấp và một tên miền. Thay `app.example.com` bằng tên miền của bạn trong mọi ví dụ.
+
+Caddy phục vụ React và chuyển nguyên đường dẫn `/api/*` đến NestJS. API kết nối PostgreSQL 17 qua mạng Docker riêng. Chỉ gateway công bố cổng 80 và 443. Cùng origin giúp trình duyệt gửi cookie, đọc CSRF, tải ảnh có xác thực và theo dõi SSE. Chạy một API vì sự kiện sản phẩm đang truyền trong tiến trình.
+
+## 1. Chuẩn bị
+
+- Trỏ bản ghi A về IP VPS. Chỉ tạo AAAA nếu VPS có IPv6 hoạt động. Để DNS trỏ trực tiếp đến VPS, không đặt thêm proxy phía trước khi dùng `TRUST_PROXY=1`.
+- Cho phép TCP 80, 443 và giữ đường SSH quản trị. Không mở 3000, 5432. Kiểm tra không có web server khác chiếm 80/443.
+- Cài [Docker Engine và Compose plugin trên Ubuntu](https://docs.docker.com/engine/install/ubuntu/). Dùng tài khoản triển khai tin cậy. Quyền Docker tương đương quyền quản trị máy.
+- Đưa hai repo lên máy bằng Git hoặc chép mã nguồn. Không chép node_modules, file .env local, thư mục dist hoặc khóa SSH vào repo. Cả hai repo phải chứa các file production mới.
+
+```bash
+sudo apt-get update
+sudo apt-get install -y git curl openssl ca-certificates cron
+docker version
+docker compose version
+sudo mkdir -p /opt/fosales
+sudo chown "$USER":"$(id -gn)" /opt/fosales
+cd /opt/fosales
+# Thay hai URL bằng URL Git thực của bạn
+git clone <URL_GIT_BACKEND> FoSale-BE
+git clone <URL_GIT_FRONTEND> FoSale-Management
+cd FoSale-BE
+test -f ../FoSale-Management/Dockerfile.production
+```
+
+Các lệnh dưới đây chạy từ `/opt/fosales/FoSale-BE`. Dùng `sh deploy/compose.sh` để chọn đúng file production. Không dùng `docker compose up` trần vì file mặc định dành cho local. Không đặt biến shell DOMAIN, DB_PASSWORD, DB_ROOT_PASSWORD, JWT_SECRET, COMPOSE_PROJECT_NAME khác với môi trường dự định.
+
+## 2. Cấu hình một lần
+
+```bash
+sh deploy/configure.sh app.example.com
+sh deploy/compose.sh config --quiet
+```
+
+Script tạo `.env.production` với quyền 600 và từ chối ghi đè. Lưu riêng bản sao an toàn trong kho bí mật. Không gửi nội dung hoặc kết quả `compose config` không có `--quiet` vào log hay chat.
+
+| Biến | Ý nghĩa |
+| --- | --- |
+| DOMAIN | Host duy nhất, không chứa https, cổng hoặc đường dẫn |
+| DB_ROOT_PASSWORD | Mật khẩu riêng của postgres dùng khởi tạo DB |
+| DB_PASSWORD | Mật khẩu hex cho role fosales sở hữu DB, không có quyền superuser |
+| JWT_SECRET | Bí mật ký token của môi trường này |
+| FE_DIR | Tuỳ chọn, mặc định ../FoSale-Management |
+
+Không tạo lại mật khẩu khi cập nhật. PostgreSQL chỉ chạy init-db.sh khi volume mới. Đổi mật khẩu trong file không tự đổi mật khẩu role đang tồn tại. FE build với VITE_API_BASE_URL trống. Cookie chỉ áp dụng cho host hiện tại. Không cần thiết lập Vercel cho phương án này.
+
+## 3. Triển khai mới
+
+Nếu chuyển dữ liệu có sẵn, đọc mục 7 trước khi chạy lệnh này.
+
+```bash
+sh deploy/release.sh
+sh deploy/compose.sh ps
+curl -fsS https://app.example.com/api/health
+curl -fsS https://app.example.com/login | head
+```
+
+Release build hai image, chờ DB, chạy Prisma migrate deploy, kiểm tra các bảng và cột công ty rồi khởi động API và gateway. Không chạy seed. Caddy tự xin và gia hạn TLS, lưu chứng chỉ ở volume tls. Có thể phải chờ cấp chứng chỉ lần đầu. Health phải trả status ok và database up. Compose chờ API nhưng không xác nhận DNS hoặc chứng chỉ công khai.
+
+### Tạo Super Admin lần đầu
+
+Chỉ thực hiện trên DB mới. Trong Bash, nhập mật khẩu riêng từ trình quản lý mật khẩu, 16–128 ký tự. Không dùng tài khoản mẫu của README local. Lệnh không đưa mật khẩu vào history hay biến môi trường container.
+
+```bash
+read -rs -p 'Mật khẩu Super Admin: ' admin_password
+echo
+printf '%s' "$admin_password" | sh deploy/compose.sh exec -T api node dist/cli/create-super-admin.js
+unset admin_password
+```
+
+Đăng nhập tại `https://app.example.com/login` với username `superadmin`. Nếu tài khoản đã có, script dừng và giữ nguyên mật khẩu. Tạo gói dịch vụ, công ty, admin công ty rồi dùng admin tạo cửa hàng và nhân viên.
+
+### Kiểm tra sau triển khai
+
+1. Tải lại trực tiếp /super-admin và /sales/pos. Kiểm tra đăng nhập, refresh phiên, đăng xuất.
+2. Tạo dữ liệu kiểm thử riêng. Tải ảnh sản phẩm và logo, kiểm tra ảnh sau khi tải lại. Truy cập ảnh khi chưa đăng nhập phải bị từ chối.
+3. Mở hai phiên cùng công ty. Đổi giá ở một phiên, kiểm tra POS phiên kia và kết nối /api/products/events trong Network. Kiểm tra công ty khác không thấy dữ liệu.
+4. Dùng đơn thử để lưu nháp nhận hàng, thanh toán rồi trả hàng. Không dùng đơn thật để thử. Kiểm tra nhân viên bị chặn khi vào trang quản trị.
+
+## 4. Vận hành
+
+```bash
+sh deploy/compose.sh logs --tail=100 api gateway db
+sh deploy/compose.sh exec -T api npx prisma migrate status
+sh deploy/compose.sh exec -T db psql -U fosales -d fosales -c 'SELECT count(*) FROM pg_stat_activity'
+df -h
+docker system df
+```
+
+Dữ liệu ở các volume database và uploads của project fosales-prod. Ảnh không được phục vụ trực tiếp bằng file server. Không chạy down -v, volume prune hoặc prisma migrate reset trên production. Theo dõi dung lượng, số kết nối PostgreSQL, lỗi 5xx và thiết lập xoay log Docker trên VPS. Mỗi công ty hoạt động có pool Prisma riêng.
+
+## 5. Sao lưu
+
+```bash
+sh deploy/backup.sh
+```
+
+Mỗi thư mục backups/YYYYMMDDTHHMMSSZ chứa db.dump (toàn DB gồm public và các tenant), uploads.tar.gz và SHA256SUMS. Chỉ dùng thư mục có đủ ba file và checksum hợp lệ. Script không tự xoá bản cũ. Sao lưu khi đang chạy lấy DB và ảnh lần lượt. Để có mốc đồng nhất, dừng API trong khung bảo trì, sao lưu rồi khởi động lại.
+
+```bash
+sh deploy/compose.sh stop api
+sh deploy/backup.sh
+sh deploy/compose.sh up -d --wait
+```
+
+Để chạy hằng ngày lúc 02:15 theo giờ VPS, mở `crontab -e` với tài khoản có quyền Docker và thêm một dòng sau. Kiểm tra đường dẫn Docker qua `command -v docker`, bật cron và xác nhận log sau lần chạy đầu.
+
+```cron
+15 2 * * * cd /opt/fosales/FoSale-BE && /usr/bin/flock -n /opt/fosales/FoSale-BE/.backup.lock sh deploy/backup.sh >> backups.log 2>&1
+```
+
+Tránh trùng giờ release. Đồng bộ bản sao đã mã hoá ra nơi khác ngoài VPS, giới hạn người đọc, đặt thời hạn lưu và thử restore định kỳ. Chỉ có backup trên cùng ổ đĩa sẽ không cứu được khi mất VPS.
+
+## 6. Cập nhật và quay lại phiên bản trước
+
+Ghi lại commit của cả hai repo. Sao lưu trước khi đổi phiên bản. Chọn đúng nhánh hoặc tag đã kiểm thử ở cả hai repo.
+
+```bash
+git rev-parse HEAD
+git -C ../FoSale-Management rev-parse HEAD
+sh deploy/backup.sh
+git pull --ff-only
+git -C ../FoSale-Management pull --ff-only
+sh deploy/release.sh
+curl -fsS https://app.example.com/api/health
+```
+
+Release có khoảng gián đoạn khi dừng API đang chạy để sao lưu và migrate. Nếu lỗi, lệnh dừng, API có thể đang tắt. Kiểm tra logs và migrate status, sửa nguyên nhân trước khi chạy lại. Không dùng db push. Không tự đánh dấu migration thành công.
+
+Prisma migrate deploy áp dụng các migration đã viết. Khi sửa bảng nghiệp vụ, migration phải xử lý cả schema công ty đã tồn tại. deploy/check-tenants.sql dừng khi thiếu bảng/cột so với mẫu public. Nó không tự sửa dữ liệu, không đối chiếu kiểu, enum, index, view hoặc ràng buộc. Thử trên bản phục hồi trước khi nâng cấp thật.
+
+Nếu cấu trúc DB tương thích ngược, checkout hai commit cũ và build lại. Nếu không tương thích, giữ nguyên hệ thống cũ để điều tra, phục hồi bản backup trước nâng cấp trên VPS trống với đúng phiên bản code, kiểm tra rồi chuyển DNS. Dữ liệu sau thời điểm backup cần đối soát riêng.
+
+## 7. Khôi phục hoặc chuyển từ local
+
+Dùng VPS mới hoặc project cô lập có volume trống. Không trỏ hai hệ thống đang ghi vào cùng dữ liệu. Lấy cả hai repo ở phiên bản phù hợp, tạo .env.production mới như mục 2 và chép thư mục backup vào backups/. Không chạy release trước restore.
+
+```bash
+sh deploy/compose.sh build
+sh deploy/restore.sh backups/20261223T020000Z
+sh deploy/release.sh
+```
+
+Thay tên thư mục bằng mốc thật. Script kiểm checksum, yêu cầu API tắt, không có bảng nghiệp vụ và volume uploads trống. Restore dùng role fosales và không mang theo quyền của role nguồn. Nếu lỗi giữa chừng, kiểm tra đích trước khi thử lại. Không ghi đè dữ liệu đang hoạt động.
+
+Nếu lấy từ local, dừng ghi trước, dùng pg_dump 17 tạo file custom format từ đúng DB và nén **nội dung** thư mục uploads, giữ nguyên thư mục con theo công ty. Ví dụ Bash dưới đây dành cho local dùng Docker Compose mặc định của BE và lưu ảnh local. Không dùng PowerShell cũ chuyển hướng dữ liệu nhị phân.
+
+```bash
+mkdir -p backups/import
+docker compose exec -T postgres pg_dump -U fosales -d fosales -Fc --no-acl > backups/import/db.dump
+tar -C uploads -czf backups/import/uploads.tar.gz .
+(cd backups/import && sha256sum db.dump uploads.tar.gz > SHA256SUMS)
+```
+
+Chuyển thư mục import qua kênh bảo mật. Kiểm tra lịch sử _prisma_migrations và tài khoản trước khi công khai. Nếu DB local tạo bằng db push, cần đối chiếu và baseline migration trên bản sao trước. Đổi mật khẩu test và thu hồi các phiên cũ trước khi cho người dùng truy cập. Ưu tiên DB trống khi không cần dữ liệu cũ.
+
+## 8. Xử lý lỗi
+
+| Triệu chứng | Kiểm tra |
+| --- | --- |
+| HTTPS không lên | DNS A/AAAA, cổng 80/443, log gateway, xung đột Nginx |
+| 502 | Trạng thái api, logs api và db, kết quả migration |
+| 403 khi đăng nhập hoặc ghi | Dùng đúng HTTPS và DOMAIN, kiểm tra Origin, cookie, CSRF, không tắt guard |
+| Ảnh 404 | Đúng volume uploads, thư mục công ty, cookie và URL /api/uploads/files |
+| POS không cập nhật | Kiểm tra SSE và proxy trung gian, chỉ chạy một API |
+| Không kết nối DB | Kiểm tra volume đã khởi tạo, role và mật khẩu cũ, không tạo lại .env tùy tiện |
+
+## 9. Chạy local như cũ
+
+BE dùng docker-compose.yml mặc định, .env local và npm run start:dev. FE dùng npm run dev và proxy Vite đến localhost:3000. File Vercel hiện có được giữ nguyên. Cấu hình production trong hướng dẫn này dành cho FE và BE cùng VPS.

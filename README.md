@@ -2,6 +2,10 @@
 
 Backend cho hệ thống POS bán lẻ FoSales: NestJS 11 (Fastify) + PostgreSQL + Prisma. Giai đoạn hiện tại gồm khung dự án và module xác thực (Auth) dùng cookie.
 
+## Triển khai VPS
+
+Xem [hướng dẫn production](DEPLOY.md) để triển khai FE, API, PostgreSQL, HTTPS và sao lưu.
+
 ## Chạy nhanh (dev)
 
 Yêu cầu: Node.js 22 LTS, Docker.
