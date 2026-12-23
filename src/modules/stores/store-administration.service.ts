@@ -117,9 +117,9 @@ export class StoreAdministrationService {
     }
   }
 
-  private staffScope(actor: AuthUser, storeId: string): Prisma.UserWhereInput {
+  private staffScope(actor: AuthUser, storeId?: string): Prisma.UserWhereInput {
     if (actor.role === 'manager' && storeId === actor.storeId) return { storeId, role: 'cashier' };
-    if (actor.role === 'admin')
+    if (actor.role === 'admin' && (storeId || actor.companyId))
       return {
         storeId,
         store: { companyId: actor.companyId ?? null },
@@ -128,7 +128,7 @@ export class StoreAdministrationService {
     throw Errors.forbidden();
   }
 
-  staff(actor: AuthUser, storeId: string) {
+  staff(actor: AuthUser, storeId?: string) {
     return this.db.user.findMany({
       where: this.staffScope(actor, storeId),
       select: staffSelect,

@@ -47,6 +47,12 @@ export class StoreAdministrationController {
     return this.administration.createStaff(actor, storeId, dto);
   }
 
+  @Get('staff')
+  @Roles('admin')
+  companyStaff(@CurrentUser() actor: AuthUser) {
+    return this.administration.staff(actor);
+  }
+
   @Get(':storeId/staff')
   staff(@CurrentUser() actor: AuthUser, @Param('storeId', ParseUUIDPipe) storeId: string) {
     return this.administration.staff(actor, storeId);

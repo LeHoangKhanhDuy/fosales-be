@@ -205,6 +205,10 @@ async function main() {
         password,
       });
       const branch = await request('auth/login', null, { username: manager.username, password });
+      const staff = await request('stores/staff', a.s);
+      assert.deepEqual(staff.map(row => row.storeId).sort(), [a.store.id, store.id].sort());
+      await request('stores/staff', branch, null, 403);
+      assert.equal((await request('stores/staff', b.s)).length, 1);
       const [item] = await request('products/sellable', branch);
       for (const field of ['id', 'barcode', 'categoryId', 'unitId', 'price', 'image']) {
         assert.equal(item[field], product[field], field);
