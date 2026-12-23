@@ -3,7 +3,7 @@ import type { Prisma, Role } from '@prisma/client';
 export const productInclude = (storeId: string) =>
   ({
     unit: { select: { name: true } },
-    stocks: { where: { storeId }, select: { quantity: true } },
+    stocks: { where: storeId ? { storeId } : { storeId: { in: [] } }, select: { quantity: true } },
   }) satisfies Prisma.ProductInclude;
 
 type ProductRow = Prisma.ProductGetPayload<{ include: ReturnType<typeof productInclude> }>;

@@ -1,13 +1,19 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type { AuthUser } from '../../common/auth-user';
+import { normalizePhone } from '../../common/utils/mask';
 import { hashPassword } from '../../common/security/password';
 import { Errors } from '../../common/errors';
 import { PrismaService } from '../../prisma/prisma.service';
 import { SessionCacheService } from '../auth/session-cache.service';
-import { StaffCreateDto, StaffUpdateDto, StoreIdentityDto } from './dto/store-administration.dto';
+import {
+  CreateStoreDto,
+  StaffCreateDto,
+  StaffUpdateDto,
+  StoreIdentityDto,
+} from './dto/store-administration.dto';
 
-const storeSelect = { id: true, code: true, name: true } as const;
+const storeSelect = { id: true, code: true, name: true, address: true } as const;
 const staffSelect = {
   id: true,
   username: true,
@@ -43,34 +49,54 @@ export class StoreAdministrationService {
       throw Errors.forbidden();
   }
 
-  async saveStore(actor: AuthUser, data: StoreIdentityDto, id?: string) {
+  async createStore(actor: AuthUser, dto: CreateStoreDto) {
+    const { companyId } = actor;
+    if (!companyId) throw Errors.forbidden();
+    const { name, code, address, phone, password } = dto;
+    const username = dto.username.toLowerCase();
+    const loginPhone = normalizePhone(username);
+    const passwordHash = await hashPassword(password);
     try {
-      if (!id && !actor.storeId && actor.companyId) {
-        const companyId = actor.companyId;
-        const store = await this.db.$transaction(async (tx) => {
-          const created = await tx.store.create({
-            data: { ...data, companyId: actor.companyId },
-            select: storeSelect,
-          });
-          await tx.user.updateMany({
+      const store = await this.db.$transaction(async (tx) => {
+        const conflict = await tx.user.findFirst({
+          where: { OR: [{ username: phone }, ...(loginPhone ? [{ phone: loginPhone }] : [])] },
+          select: { id: true },
+        });
+        if (conflict)
+          throw new ConflictException('Tên đăng nhập hoặc số điện thoại đã được sử dụng');
+        const created = await tx.store.create({
+          data: { name, code, address, phone, companyId },
+          select: storeSelect,
+        });
+        await tx.user.create({
+          data: { name, username, phone, passwordHash, role: 'manager', storeId: created.id },
+        });
+        if (!actor.storeId) {
+          await tx.user.update({
             where: { id: actor.id, storeId: null, managedCompany: { id: companyId } },
             data: { storeId: created.id },
           });
-          return created;
-        });
-        this.sessions.invalidateUser(actor.id);
-        return store;
-      }
-      return id
-        ? await this.db.store.update({
-            where: { id, companyId: actor.companyId ?? null },
-            data,
-            select: storeSelect,
-          })
-        : await this.db.store.create({
-            data: { ...data, companyId: actor.companyId ?? null },
-            select: storeSelect,
-          });
+        }
+        return created;
+      });
+      if (!actor.storeId) this.sessions.invalidateUser(actor.id);
+      return store;
+    } catch (e) {
+      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002')
+        throw new ConflictException(
+          'Mã cửa hàng, tên đăng nhập hoặc số điện thoại đã được sử dụng',
+        );
+      throw e;
+    }
+  }
+
+  async editStore(actor: AuthUser, data: StoreIdentityDto, id: string) {
+    try {
+      return await this.db.store.update({
+        where: { id, companyId: actor.companyId ?? null },
+        data,
+        select: storeSelect,
+      });
     } catch (e) {
       if (e instanceof Prisma.PrismaClientKnownRequestError) {
         if (e.code === 'P2002') throw new ConflictException('Mã cửa hàng đã tồn tại');
@@ -147,12 +173,30 @@ export class StoreAdministrationService {
   async updateStaff(actor: AuthUser, storeId: string, id: string, dto: StaffUpdateDto) {
     if (dto.storeId) await this.assertStore(actor, dto.storeId);
     const scope = this.staffScope(actor, storeId);
-    const assignment = dto.storeId !== undefined || dto.role !== undefined;
+    const { newPassword, ...fields } = dto;
+    const assignment = !!newPassword || dto.storeId !== undefined || dto.role !== undefined;
     if (assignment && actor.role !== 'admin') throw Errors.forbidden();
     if (Object.values(dto).every((v) => v === undefined)) throw Errors.emptyUpdate();
+    const passwordHash = newPassword ? await hashPassword(newPassword) : undefined;
     try {
       const result = await this.db.$transaction(async (tx) => {
-        const changed = await tx.user.updateMany({ where: { id, ...scope }, data: dto });
+        const changed = await tx.user.updateMany({
+          where: { id, ...scope },
+          data: {
+            ...fields,
+            ...(passwordHash && {
+              passwordHash,
+              passwordChangedAt: new Date(),
+              failedLoginCount: 0,
+              lockedUntil: null,
+            }),
+          },
+        });
+        if (passwordHash && changed.count)
+          await tx.passwordResetOtp.updateMany({
+            where: { userId: id, usedAt: null },
+            data: { usedAt: new Date() },
+          });
         if (!changed.count) throw new NotFoundException('Không tìm thấy nhân viên trong cửa hàng');
         if (assignment) {
           await tx.session.updateMany({

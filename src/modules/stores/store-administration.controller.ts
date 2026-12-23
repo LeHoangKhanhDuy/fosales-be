@@ -2,7 +2,12 @@ import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post } from '@nestj
 import { ApiTags } from '@nestjs/swagger';
 import type { AuthUser } from '../../common/auth-user';
 import { CurrentUser, Roles } from '../../common/decorators/auth.decorators';
-import { StaffCreateDto, StaffUpdateDto, StoreIdentityDto } from './dto/store-administration.dto';
+import {
+  CreateStoreDto,
+  StaffCreateDto,
+  StaffUpdateDto,
+  StoreIdentityDto,
+} from './dto/store-administration.dto';
 import { StoreAdministrationService } from './store-administration.service';
 
 @ApiTags('stores')
@@ -18,8 +23,8 @@ export class StoreAdministrationController {
 
   @Post()
   @Roles('admin')
-  create(@CurrentUser() actor: AuthUser, @Body() dto: StoreIdentityDto) {
-    return this.administration.saveStore(actor, dto);
+  create(@CurrentUser() actor: AuthUser, @Body() dto: CreateStoreDto) {
+    return this.administration.createStore(actor, dto);
   }
 
   @Patch(':storeId')
@@ -29,7 +34,7 @@ export class StoreAdministrationController {
     @Param('storeId', ParseUUIDPipe) storeId: string,
     @Body() dto: StoreIdentityDto,
   ) {
-    return this.administration.saveStore(actor, dto, storeId);
+    return this.administration.editStore(actor, dto, storeId);
   }
 
   @Post(':storeId/staff')

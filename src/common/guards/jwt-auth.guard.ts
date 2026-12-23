@@ -46,7 +46,9 @@ export class JwtAuthGuard implements CanActivate {
     if (
       !platform &&
       !state.storeId &&
-      !/^\/(api\/)?(auth\/|stores$)/.test(req.routeOptions.url ?? '')
+      !/^\/(api\/)?(auth\/|stores$|(products|categories|units|uploads)(\/|$))/.test(
+        req.routeOptions.url ?? '',
+      )
     )
       throw Errors.forbidden();
     req.user = {

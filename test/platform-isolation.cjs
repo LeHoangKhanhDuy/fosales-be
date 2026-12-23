@@ -96,15 +96,62 @@ async function main() {
       });
       const s = await request('auth/login', null, auth);
       assert.deepEqual(await request('stores', s), []);
-      await request('products', s, null, 403);
-      const store = await request('stores', s, { name: 'Store ' + i, code: 'S' + i }, 201);
+      await request('orders', s, null, 403);
+      await request('products', s);
+      await request('products/stats', s);
+      await request('categories', s);
+      await request('units', s);
+      const group = await request('categories', s, { name: 'Food' });
+      const pack = await request('units', s, { name: 'Pack' });
+      const entry = {
+        name: 'Coffee',
+        categoryId: group.id,
+        unitId: pack.id,
+        price: 15000,
+        costPrice: 0,
+        barcode: '9780306406157',
+        image: '/api/uploads/files/coffee.webp',
+      };
+      await request('products', s, { ...entry, initialStock: 1 }, 400);
+      const product = await request('products', s, entry, 201);
+      assert.equal(product.stock, 0);
+      const branchLogin = { username: 'branch' + i, password: 'Branch123' };
+      const input = {
+        name: 'Store ' + i,
+        code: 'S' + i,
+        address: 'Address ' + i,
+        phone: '091234567' + i,
+        ...branchLogin,
+      };
+      await request('stores', s, { ...input, username: '7' }, 409);
+      assert.deepEqual(await request('stores', s), []);
+      const store = await request('stores', s, input, 201);
+      assert.equal(store.address, input.address);
+      const managerSession = await request('auth/login', null, branchLogin);
+      const managerUser = await request('auth/me', managerSession);
+      assert.equal(managerUser.role, 'manager');
+      const [shared] = await request('products/sellable', managerSession);
+      assert.equal(shared.id, product.id);
+      assert.equal(shared.stock, 0);
+      await request('products/bulk-delete', s, { ids: [product.id] }, 200);
+      assert.equal(managerUser.storeId, store.id);
+      await request('stores', managerSession, input, 403);
+      await request(
+        'stores/' + store.id + '/staff/' + managerUser.id,
+        s,
+        { newPassword: 'Other123' },
+        200,
+        'PATCH',
+      );
+      await request('auth/me', managerSession, null, 401);
+      await request('auth/login', null, { username: branchLogin.username, password: 'Other123' });
       assert.equal((await request('auth/me', s)).storeId, store.id);
       clients.push({ s, store, id, data });
       await request('platform', s, null, 403);
       assert.equal((await request('stores', s)).length, 1);
       await request('products', s);
       assert.deepEqual(await request('products/sellable', s), []);
-      assert.deepEqual(await request('categories?withCount=true&status=active', s), []);
+      assert.equal((await request('categories?withCount=true&status=active', s))[0].id, group.id);
       await request('orders', s);
       await request('customers', s);
       await request('units', s, { name: 'Test' + i });
@@ -276,7 +323,13 @@ async function main() {
       fs.unlinkSync(require('node:path').join(dir, file));
       fs.rmdirSync(dir);
     }
-    await request('stores/' + b.store.id, a.s, { name: 'Test', code: 'TEST' }, 404, 'PATCH');
+    await request(
+      'stores/' + b.store.id,
+      a.s,
+      { name: 'Test', code: 'TEST', address: 'Other' },
+      404,
+      'PATCH',
+    );
     const otherPath = 'platform/companies/' + b.id;
     const account = (await request('platform', root)).find((row) => row.id === b.id).adminUser;
     assert.deepEqual(account, { username: '2 cửa hàng @', phone: '0987654322' });

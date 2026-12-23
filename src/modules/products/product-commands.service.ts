@@ -44,6 +44,8 @@ export class ProductCommandsService {
   async create(user: AuthUser, dto: CreateProductDto, client: ClientInfo) {
     assertBarcode(dto.barcode);
     assertPrices(dto.price, dto.originalPrice);
+    if (!user.storeId && dto.initialStock)
+      throw new AppException(400, 'VALIDATION_ERROR', 'Cần tạo cửa hàng trước khi nhập tồn kho');
     const { initialStock, sku: requestedSku, ...fields } = dto;
     const created = await this.prisma
       .$transaction(async (tx) => {
@@ -83,6 +85,8 @@ export class ProductCommandsService {
 
   async update(user: AuthUser, id: string, dto: UpdateProductDto, client: ClientInfo) {
     const { stock, initialStock: _ignored, ...changes } = dto;
+    if (!user.storeId && stock !== undefined)
+      throw new AppException(400, 'VALIDATION_ERROR', 'Cần tạo cửa hàng trước khi sửa tồn kho');
     if (changes.sku === '') throw new AppException(400, 'VALIDATION_ERROR', 'Vui lòng nhập SKU');
     assertBarcode(changes.barcode);
     const data = definedOnly(changes);
@@ -146,7 +150,7 @@ export class ProductCommandsService {
         select: {
           id: true,
           stocks: {
-            where: { storeId: user.storeId, quantity: { gt: 0 } },
+            where: { quantity: { gt: 0 } },
             select: { quantity: true },
           },
         },

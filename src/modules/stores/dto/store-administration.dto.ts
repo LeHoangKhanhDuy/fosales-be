@@ -4,6 +4,10 @@ import { STRONG_PASSWORD, STRONG_PASSWORD_MESSAGE } from '../../auth/dto/auth.dt
 import { TrimName } from '../../catalog/dto/shared';
 
 export class StoreIdentityDto {
+  @TrimName()
+  @Length(1, 255)
+  address!: string;
+
   @ApiProperty()
   @TrimName()
   @Length(1, 64)
@@ -15,20 +19,23 @@ export class StoreIdentityDto {
   name!: string;
 }
 
+export class CreateStoreDto extends StoreIdentityDto {
+  @TrimName() @Length(1, 64) username!: string;
+  @Matches(/^0\d{9}$/) phone!: string;
+  @ApiProperty({ writeOnly: true }) @Length(1, 128) @Matches(/\S/) password!: string;
+}
+
 export class StaffCreateDto {
   @ApiProperty()
-
   @TrimName()
   @Length(2, 100)
   name!: string;
 
   @ApiProperty()
-
   @Matches(/^0\d{9}$/, { message: 'Số điện thoại phải gồm 10 chữ số, bắt đầu bằng 0' })
   phone!: string;
 
   @ApiProperty({ enum: ['manager', 'cashier'] })
-
   @IsIn(['manager', 'cashier'])
   role!: 'manager' | 'cashier';
 
@@ -37,10 +44,16 @@ export class StaffCreateDto {
   password!: string;
 }
 
-export class StaffUpdateDto extends PartialType(OmitType(StaffCreateDto, ['password'] as const), { skipNullProperties: false }) {
+export class StaffUpdateDto extends PartialType(OmitType(StaffCreateDto, ['password'] as const), {
+  skipNullProperties: false,
+}) {
+  @ValidateIf((_, value) => value !== undefined)
+  @Length(1, 128)
+  @Matches(/\S/)
+  newPassword?: string;
+
   @ApiPropertyOptional({ format: 'uuid' })
   @ValidateIf((_, value) => value !== undefined)
-
   @IsUUID()
   storeId?: string;
 }
