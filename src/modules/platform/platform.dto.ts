@@ -19,7 +19,8 @@ import { TrimName } from '../catalog/dto/shared';
 export class PlanDto {
   @TrimName() @Length(1, 40) name!: string;
   @IsInt() @Min(0) @Max(2147483647) price!: number;
-  @IsInt() @Min(1) @Max(36500) days!: number;
+  @Matches(/^\d{4}-\d{2}-\d{2}$/) @IsDateString({ strict: true }) startDate!: string;
+  @Matches(/^\d{4}-\d{2}-\d{2}$/) @IsDateString({ strict: true }) endDate!: string;
   @IsBoolean() active!: boolean;
 }
 

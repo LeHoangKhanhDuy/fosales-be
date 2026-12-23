@@ -86,7 +86,7 @@ export class PlatformService {
       if (id)
         return tx.company.update({ where: { id }, data, select: { id: true, logoVersion: true } });
       if (!('plan' in input)) throw new BadRequestException('Vui lòng chọn gói dịch vụ');
-      await requireActivePlan(tx, input.plan);
+      await requireActivePlan(tx, input.plan, input.expires);
       const row = await tx.company.create({
         data: { ...data, plan: input.plan, expires: new Date(input.expires) },
         select: { id: true, logoVersion: true },

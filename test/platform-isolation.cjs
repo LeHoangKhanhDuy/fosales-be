@@ -56,7 +56,15 @@ async function main() {
     assert.deepEqual(await request('platform', root), []);
     await request('products', root, null, 403);
     assert.deepEqual(await request('platform/plans', root), []);
-    const planData = { name: 'Dùng thử', price: 0, days: 30, active: true };
+    const planData = {
+      name: 'Dùng thử',
+      price: 0,
+      startDate: '2020-01-01',
+      endDate: '2031-01-01',
+      active: true,
+    };
+    await request('platform/plans', root, { ...planData, startDate: '2032-01-01' }, 400);
+    await request('platform/plans', root, { ...planData, endDate: '2030-02-30' }, 400);
     const plan = await request('platform/plans', root, planData, 201);
     const clients = [];
     for (const i of [1, 2]) {
@@ -159,6 +167,12 @@ async function main() {
     const planPath = 'platform/plans/' + plan.id;
     await request('platform/plans', a.s, null, 403);
     await request(companyPath, root, a.data, 400, 'PATCH');
+    await request(
+      companyPath + '/renew',
+      root,
+      { plan: planData.name, expires: '2031-01-02' },
+      400,
+    );
     const renewed = { plan: planData.name, expires: '2031-01-01' };
     await request(companyPath + '/renew', root, renewed, 201);
     await request(companyPath + '/renew', root, renewed, 409);

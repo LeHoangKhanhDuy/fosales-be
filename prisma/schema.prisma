@@ -177,7 +177,9 @@ model ServicePlan {
   id String @id @default(uuid()) @db.Uuid
   name String @unique @db.VarChar(40)
   price Int?
-  days Int?
+  legacyDays Int? @map("legacy_days") @ignore
+  startDate DateTime? @map("start_date") @db.Date
+  endDate DateTime? @map("end_date") @db.Date
   active Boolean @default(true)
   companies Company[]
   @@map("service_plans")
