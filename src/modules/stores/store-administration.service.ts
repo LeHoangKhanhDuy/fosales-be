@@ -13,7 +13,7 @@ import {
   StoreIdentityDto,
 } from './dto/store-administration.dto';
 
-const storeSelect = { id: true, code: true, name: true, address: true } as const;
+const storeSelect = { id: true, code: true, name: true, address: true, phone: true, status: true } as const;
 const staffSelect = {
   id: true,
   username: true,
