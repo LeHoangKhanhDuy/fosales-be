@@ -53,7 +53,8 @@ export const envSchema = z
     COOKIE_DOMAIN: z
       .string()
       .trim()
-      .transform((value) => value || undefined),
+      .transform((value) => value || undefined)
+      .optional(),
     CORS_ORIGINS: origins,
     ACCESS_TTL: duration,
     REFRESH_TTL_REMEMBER: duration,

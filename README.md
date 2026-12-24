@@ -56,7 +56,7 @@ Tạo `JWT_SECRET` ngẫu nhiên: `node -e "console.log(require('crypto').random
 | `PORT` | | `3000` | |
 | `DATABASE_URL` | ✓ | `postgresql://fosales:fosales@localhost:5432/fosales?schema=public` | |
 | `JWT_SECRET` | ✓ | | HS256, tối thiểu 32 byte |
-| `COOKIE_DOMAIN` | ✓ (được để trống) | | Để trống = host-only cookie của API (khuyến nghị) |
+| `COOKIE_DOMAIN` | | | Bỏ qua hoặc để trống để trình duyệt giới hạn cookie vào host trả về phản hồi. Nếu đặt, chỉ nhập tên miền, không kèm giao thức, cổng hoặc đường dẫn. |
 | `CORS_ORIGINS` | ✓ | `https://app.fosales.vn` | Danh sách origin, phân tách bằng dấu phẩy. Dùng cho CORS và kiểm tra `Origin` |
 | `ACCESS_TTL` | ✓ | `15m` | Số giây hoặc `s`/`m`/`h`/`d` |
 | `REFRESH_TTL_REMEMBER` | ✓ | `30d` | Khi `remember = true` |
@@ -373,7 +373,7 @@ Bảng `audit_logs` ghi: `LOGIN_SUCCESS`, `LOGIN_FAILED`, `LOGIN_LOCKED`, `LOGOU
 
 ## Triển khai
 
-- Production: frontend `app.fosales.vn`, API `api.fosales.vn` (cùng site nên `SameSite=Lax/Strict` hoạt động). `COOKIE_DOMAIN` để trống, `CORS_ORIGINS=https://app.fosales.vn`.
+- Production: frontend `app.fosales.vn`, API `api.fosales.vn` (cùng site nên `SameSite=Lax/Strict` hoạt động). Có thể bỏ `COOKIE_DOMAIN` hoặc để trống, `CORS_ORIGINS=https://app.fosales.vn`.
 - Đặt `TRUST_PROXY` theo hạ tầng (ví dụ `1` nếu sau một reverse proxy/load balancer).
 - Docker: `docker build -t fosales-api .` (cần `package-lock.json`). Container chạy bằng user `node`, tự chạy `prisma migrate deploy` trước khi khởi động.
 - HSTS chỉ bật khi `NODE_ENV=production`.

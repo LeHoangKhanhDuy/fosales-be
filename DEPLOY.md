@@ -9,11 +9,10 @@ Frontend [fosales.fotech.solutions](https://fosales.fotech.solutions) gọi tr�
 ```dotenv
 NODE_ENV=production
 CORS_ORIGINS=https://fosales.fotech.solutions
-COOKIE_DOMAIN=
 OPEN_SWAGGER=false
 ```
 
-Để COOKIE_DOMAIN trống để giữ cookie riêng cho host API. FE dùng giá trị CSRF mà API trả khi đăng nhập hoặc refresh. Chỉ đặt TRUST_PROXY=1 khi thực sự có đúng một proxy tin cậy và cổng API không mở trực tiếp. Chuyển nguyên OPTIONS và các header đến NestJS. Không thêm CORS lần thứ hai ở Nginx. Cho phép tải ảnh với client_max_body_size 8m và tắt proxy_buffering cho /api/products/events.
+Có thể bỏ `COOKIE_DOMAIN` hoặc đặt `COOKIE_DOMAIN=` để cookie chỉ thuộc host API. Xóa cả giá trị cũ trong cấu hình tiến trình nếu có, rồi khởi động lại BE. FE dùng giá trị CSRF mà API trả khi đăng nhập hoặc refresh. Chỉ đặt TRUST_PROXY=1 khi thực sự có đúng một proxy tin cậy và cổng API không mở trực tiếp. Chuyển nguyên OPTIONS và các header đến NestJS. Không thêm CORS lần thứ hai ở Nginx. Cho phép tải ảnh với client_max_body_size 8m và tắt proxy_buffering cho /api/products/events.
 
 **FE** — chạy npm ci và npm run build trong FoSale-Management. Giải nén nội dung dist vào thư mục web root của fosales.fotech.solutions sao cho index.html nằm ngay tại root và tài khoản Nginx đọc được file. Trong server HTTPS **của FE**, cấu hình cho React Router như dưới đây, thay location / hiện có nếu cần.
 
