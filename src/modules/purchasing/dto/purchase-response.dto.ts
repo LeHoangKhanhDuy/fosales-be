@@ -127,7 +127,16 @@ export class PurchaseOrderListItemDto {
   @ApiProperty({ type: String, nullable: true }) receivingBy!: string | null;
 }
 
+class ReceivingStoreDto {
+  @ApiProperty() code!: string;
+  @ApiProperty() name!: string;
+  @ApiProperty({ type: String, nullable: true }) address!: string | null;
+  @ApiProperty({ type: Object, nullable: true }) company!: {name: string} | null;
+}
+
 export class PurchaseOrderDto extends PurchaseOrderListItemDto {
+  @ApiProperty({ type: ReceivingStoreDto }) store!: ReceivingStoreDto;
+  @ApiProperty({ type: String, nullable: true }) supplierAddress!: string | null;
   @ApiProperty({ type: [PurchaseOrderItemDto] }) items!: PurchaseOrderItemDto[];
   @ApiProperty({ type: [HistoryDto] }) history!: HistoryDto[];
   @ApiProperty({ type: [GoodsReceiptDto] }) receipts!: GoodsReceiptDto[];

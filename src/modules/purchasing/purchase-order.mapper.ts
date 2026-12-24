@@ -22,7 +22,8 @@ export const receiptInclude = {
 } satisfies Prisma.GoodsReceiptInclude;
 
 export const orderInclude = {
-  supplier: nameOnly,
+  store: { select: { code: true, name: true, address: true, company: nameOnly } },
+  supplier: { select: { name: true, address: true } },
   createdBy: nameOnly,
   items: { orderBy: { lineNo: 'asc' }, include: { product: { select: productSelect } } },
   events: { orderBy: [{ at: 'asc' }, { id: 'asc' }], include: { by: nameOnly } },
@@ -115,8 +116,24 @@ function base(row: OrderListRow | OrderRow) {
 
 export const toOrderListItem = (row: OrderListRow) => base(row);
 
+function restoreDraft(row: OrderRow) {
+  const draft = row.session?.data;
+  if (!draft || typeof draft !== 'object' || Array.isArray(draft) || !Array.isArray(draft.lines)) {
+    return draft ?? null;
+  }
+  const sizes = new Map(row.items.map((item) => [item.productId, item.packSize]));
+  const lines = draft.lines.map((line) => {
+    if (!line || typeof line !== 'object' || Array.isArray(line) || typeof line.productId !== 'string') return line;
+    const packSize = sizes.get(line.productId) ?? 1;
+    return packSize === 1 && !('packSize' in line) ? line : { ...line, packSize };
+  });
+  return { ...draft, lines };
+}
+
 export const toOrder = (row: OrderRow) => ({
   ...base(row),
+  store: row.store,
+  supplierAddress: row.supplier.address,
   items: row.items.map((item) => ({
     ...toItemProduct(item.productId, item.product),
     orderedQty: item.orderedQty,
@@ -127,7 +144,7 @@ export const toOrder = (row: OrderRow) => ({
   })),
   history: row.events.map((event) => ({ label: event.label, at: event.at, by: event.by.name })),
   receipts: row.receipts.map(toReceipt),
-  draftReceipt: row.session?.data ?? null,
+  draftReceipt: restoreDraft(row),
   draftVersion: row.session?.version ?? null,
 });
 

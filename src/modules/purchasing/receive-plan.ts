@@ -6,6 +6,7 @@ interface OrderItem {
   id: string;
   productId: string;
   orderedQty: number;
+  packSize: number;
   receivedQty: number;
   damagedQty: number;
   unitCost: number;
@@ -20,6 +21,19 @@ interface PlanInput {
   discountGiven: number;
 }
 
+function countedUnits(line: ReceiveLineDto, packSize: number) {
+  const { cartonQty, looseQty, scannedQty } = line;
+  if (cartonQty === undefined && looseQty === undefined) return scannedQty;
+  if (cartonQty == null || looseQty == null || packSize <= 1 || looseQty >= packSize) {
+    throw PurchaseErrors.draftInvalid('Số thùng hoặc số lẻ không đúng quy cách đặt hàng');
+  }
+  const total = cartonQty * packSize + looseQty;
+  if (total !== scannedQty) {
+    throw PurchaseErrors.draftInvalid('Tổng số lượng đếm không khớp với số thùng và số lẻ');
+  }
+  return total;
+}
+
 export function planReceipt({
   items,
   lines,
@@ -30,10 +44,11 @@ export function planReceipt({
 }: PlanInput) {
   const byProduct = new Map(items.map((item) => [item.productId, item]));
   const seen = new Set<string>();
-  const counted = lines.map((line) => {
+  const counted = lines.map((input) => {
+    const item = byProduct.get(input.productId);
+    const line = { ...input, scannedQty: countedUnits(input, item?.packSize ?? 1) };
     if (seen.has(line.productId)) throw PurchaseErrors.duplicateProduct();
     seen.add(line.productId);
-    const item = byProduct.get(line.productId);
     if (line.extra ? item : !item) throw PurchaseErrors.lineInvalid(line.productId);
     if (line.extra && !validExtraIds.has(line.productId))
       throw PurchaseErrors.productInvalid([line.productId]);
