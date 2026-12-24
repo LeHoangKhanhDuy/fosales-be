@@ -12,12 +12,14 @@ Yêu cầu: Node.js 22 LTS, Docker.
 
 ```bash
 npm install
-cp .env.example .env            # sửa JWT_SECRET (>= 32 byte)
+cp -n .env.example .env.local   # đặt JWT_SECRET riêng cho local (>= 32 byte)
 docker compose up -d            # Postgres 17 (tạo sẵn DB fosales và fosales_test)
-npm run prisma:migrate          # lần đầu đặt tên migration là "init" và commit thư mục prisma/migrations
-npm run seed
+npx dotenv -e .env.local -o --no-expand -- npm run prisma:deploy
+npx dotenv -e .env.local -o --no-expand -- npm run seed  # tùy chọn, chỉ cho DB dev mới
 npm run start:dev
 ```
+
+`npm run start:dev` ưu tiên `.env.local` và dùng `.env` cho biến còn thiếu. Sau khi sửa cấu hình, dừng và chạy lại lệnh. `npm run start:prod` chỉ dùng môi trường của tiến trình và `.env`.
 
 - API: `http://localhost:3000/api`
 - Swagger: `http://localhost:3000/api/docs` (chỉ bật khi `NODE_ENV` là `development` hoặc `staging`). Ở development, `npm run start:dev` tự mở trang này trên trình duyệt một lần mỗi phiên watch; đặt `OPEN_SWAGGER=false` để tắt
