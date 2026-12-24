@@ -1,4 +1,40 @@
-# Triển khai FoSales trên một VPS
+# Triển khai FoSales
+
+## Triển khai hai domain trên host hiện tại
+
+Frontend [fosales.fotech.solutions](https://fosales.fotech.solutions) gọi trực tiếp [fosales-api.fotech.solutions](https://fosales-api.fotech.solutions). Phần này áp dụng khi API đã đặt sau reverse proxy riêng. Không chạy thêm Caddy trên cổng 80/443 đang do Nginx sử dụng.
+
+**API** — đặt các giá trị sau trong môi trường của tiến trình NestJS trên VPS, giữ nguyên DATABASE_URL, JWT_SECRET và các biến thời hạn phiên. Khởi động lại tiến trình sau khi sửa. Nếu dùng PM2 với biến môi trường shell, dùng restart với --update-env. Không sao chép .env development lên máy chủ.
+
+```dotenv
+NODE_ENV=production
+CORS_ORIGINS=https://fosales.fotech.solutions
+COOKIE_DOMAIN=
+OPEN_SWAGGER=false
+```
+
+Để COOKIE_DOMAIN trống để giữ cookie riêng cho host API. FE dùng giá trị CSRF mà API trả khi đăng nhập hoặc refresh. Chỉ đặt TRUST_PROXY=1 khi thực sự có đúng một proxy tin cậy và cổng API không mở trực tiếp. Chuyển nguyên OPTIONS và các header đến NestJS. Không thêm CORS lần thứ hai ở Nginx. Cho phép tải ảnh với client_max_body_size 8m và tắt proxy_buffering cho /api/products/events.
+
+**FE** — chạy npm ci và npm run build trong FoSale-Management. Giải nén nội dung dist vào thư mục web root của fosales.fotech.solutions sao cho index.html nằm ngay tại root và tài khoản Nginx đọc được file. Trong server HTTPS **của FE**, cấu hình cho React Router như dưới đây, thay location / hiện có nếu cần.
+
+```nginx
+index index.html;
+location / {
+    try_files $uri $uri/ /index.html;
+}
+```
+
+Kiểm tra bằng nginx -t trước khi reload. Nếu dùng Vercel, dùng vercel.json có sẵn và cấu hình domain FE ở trên thay cho Nginx. Truy cập qua tên miền chính thức để cookie SameSite hoạt động.
+
+```bash
+curl -I https://fosales.fotech.solutions/login
+curl -i https://fosales-api.fotech.solutions/api/health
+curl -i -X OPTIONS https://fosales-api.fotech.solutions/api/auth/login -H 'Origin: https://fosales.fotech.solutions' -H 'Access-Control-Request-Method: POST' -H 'Access-Control-Request-Headers: content-type,x-csrf-token,idempotency-key,if-match'
+```
+
+Mong đợi FE 200, health 200, OPTIONS 204 với Access-Control-Allow-Origin đúng domain FE và Access-Control-Allow-Credentials true. Đăng nhập, tải lại, thử lưu dữ liệu và kiểm tra ảnh. Nếu trước đây đã dùng cookie cấp domain cha, xoá cookie FoSales cũ và đăng nhập lại.
+
+## Phương án khác — Docker Compose cùng origin trên VPS riêng
 
 Dùng máy Linux có Docker Engine và Compose v2 hỗ trợ `up --wait`. Hướng dẫn giả định Ubuntu, Bash, quyền chạy Docker, hai repository cùng cấp và một tên miền. Thay `app.example.com` bằng tên miền của bạn trong mọi ví dụ.
 
