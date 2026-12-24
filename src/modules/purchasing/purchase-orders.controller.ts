@@ -34,7 +34,11 @@ import {
   DeliveryNoteDto,
   UpdatePurchaseOrderDto,
 } from './dto/purchase-order.dto';
-import { PurchaseOrderListQueryDto, SuggestionQueryDto } from './dto/purchase-query.dto';
+import {
+  OrderProductsQueryDto,
+  PurchaseOrderListQueryDto,
+  SuggestionQueryDto,
+} from './dto/purchase-query.dto';
 import {
   PurchaseOrderDto,
   PurchaseOrderPageDto,
@@ -74,6 +78,11 @@ export class PurchaseOrdersController {
   @ApiOkResponse({ type: PurchaseSummaryDto })
   summary(@CurrentUser() user: AuthUser) {
     return this.orders.summary(user.storeId);
+  }
+
+  @Get('order-products')
+  orderProducts(@CurrentUser() user: AuthUser, @Query() query: OrderProductsQueryDto) {
+    return this.orders.orderProducts(user.storeId, query);
   }
 
   @Get('suggestions')

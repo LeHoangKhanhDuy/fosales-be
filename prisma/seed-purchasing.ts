@@ -270,12 +270,31 @@ export async function seedPurchasing(
   const products = new Map(
     (
       await prisma.product.findMany({
-        where: { deletedAt: null },
+        where: { deletedAt: null, status: 'active' },
         select: { id: true, sku: true, costPrice: true, price: true },
       })
     ).map((row) => [row.sku, row]),
   );
   let created = 0;
+  const tea = products.get('SP0002');
+  const beverage = suppliers.get('NCC001');
+  const dairy = suppliers.get('NCC002');
+  if (tea && beverage && dairy) {
+    await prisma.supplierProduct.createMany({
+      data: [
+        {
+          productId: tea.id,
+          supplierId: beverage.id,
+          unitCost: 6500,
+          packSize: 12,
+          minOrderQty: 24,
+          isPreferred: true,
+        },
+        { productId: tea.id, supplierId: dairy.id, unitCost: 6200, packSize: 6, minOrderQty: 12 },
+      ],
+      skipDuplicates: true,
+    });
+  }
   for (const seed of [...SEEDS].sort((a, b) => b.createdDaysAgo - a.createdDaysAgo)) {
     const supplier = suppliers.get(seed.supplier);
     const items = seed.skus.flatMap(([sku, orderedQty]) => {
@@ -291,6 +310,14 @@ export async function seedPurchasing(
         : [];
     });
     if (!supplier || !items.length) continue;
+    await prisma.supplierProduct.createMany({
+      data: items.map(({ productId, unitCost }) => ({
+        supplierId: supplier.id,
+        productId,
+        unitCost,
+      })),
+      skipDuplicates: true,
+    });
     const suspended = supplier.status !== 'active';
     if (suspended)
       await prisma.supplier.update({ where: { id: supplier.id }, data: { status: 'active' } });
@@ -312,6 +339,18 @@ export async function seedPurchasing(
       }
       if (seed.receivedRatio) {
         const ratio = seed.receivedRatio;
+        const { version } = await receiving.saveDraft(
+          manager,
+          order.id,
+          {
+            step: 'review',
+            checkIn: {},
+            lines: [],
+            scans: [],
+          },
+          '0',
+          false,
+        );
         const { receipt } = await receiving.receive(
           manager,
           order.id,
@@ -335,6 +374,7 @@ export async function seedPurchasing(
           },
           `seed:${order.id}`,
           CLIENT,
+          String(version),
         );
         await backdateReceipt(
           prisma,

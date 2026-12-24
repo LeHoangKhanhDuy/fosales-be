@@ -22,6 +22,8 @@ export class PurchaseOrderItemDto extends ItemProductDto {
 }
 
 export class SuggestionDto extends PurchaseOrderItemDto {
+  @ApiProperty({ format: 'uuid' }) supplierId!: string;
+  @ApiProperty() supplierName!: string;
   @ApiProperty({ example: 3 }) stock!: number;
   @ApiProperty({ example: 20 }) minStock!: number;
 }

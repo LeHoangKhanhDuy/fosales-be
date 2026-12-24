@@ -83,6 +83,11 @@ afterAll(async () => {
 });
 
 describe('Tạo và sửa nhà cung cấp', () => {
+  it('tạo NCC chưa liên kết sản phẩm', async () => {
+    const supplier = await createSupplier('Chưa liên kết', { categoryIds: undefined });
+    expect(supplier.categoryIds).toEqual([]);
+  });
+
   it('tự sinh mã NCC, chuẩn hóa dữ liệu', async () => {
     const next = (await manager.call('get', '/suppliers/next-code')).body.code;
     expect(next).toMatch(/^NCC\d{3,}$/);
@@ -131,10 +136,10 @@ describe('Tạo và sửa nhà cung cấp', () => {
     },
   );
 
-  it.each(['taxCode', 'email', 'categoryIds', 'bankName', 'bankAccount', 'bankHolder'])(
+  it.each(['taxCode', 'email', 'bankName', 'bankAccount', 'bankHolder'])(
     'bắt buộc %s khi tạo mới',
     async (field) => {
-      for (const value of [undefined, null, field === 'categoryIds' ? [] : '   ']) {
+      for (const value of [undefined, null, '   ']) {
         const res = await manager.call('post', '/suppliers', input('Thiếu thông tin', { [field]: value }));
         expect(res.status).toBe(400);
         expect(res.body.code).toBe('VALIDATION_ERROR');
@@ -176,7 +181,7 @@ describe('Tạo và sửa nhà cung cấp', () => {
     }
     await data.prisma.supplier.update({ where: { id: supplier.id }, data: { bankName: null, categories: { deleteMany: {} } } });
     expect((await patch({ contact: 'Chị Mai' })).status).toBe(400);
-    expect((await patch({ bankName: 'VCB' })).status).toBe(400);
+    expect((await patch({ bankName: 'VCB' })).status).toBe(200);
     expect((await patch({ bankName: 'VCB', categoryIds: [categoryId] })).status).toBe(200);
   });
 

@@ -2,6 +2,7 @@ import { ApiProperty, ApiPropertyOptional, PartialType } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import {
   ArrayMaxSize,
+  ValidateIf,
   ArrayMinSize,
   IsArray,
   IsEmail,
@@ -100,13 +101,14 @@ export class CreateSupplierDto {
   @Matches(/^\d{10,13}$/, { message: 'Mã số thuế phải gồm 10–13 chữ số' })
   taxCode!: string;
 
-  @ApiProperty({ type: [String], format: 'uuid', minItems: 1, maxItems: 50 })
+  @ApiPropertyOptional({ type: [String], format: 'uuid', minItems: 1, maxItems: 50 })
+  @ValidateIf((_, value) => value !== undefined)
   @Unique()
   @IsArray({ message: 'Danh mục cung cấp không hợp lệ' })
   @ArrayMinSize(1, { message: 'Vui lòng chọn ít nhất một nhóm hàng cung cấp' })
   @ArrayMaxSize(50, { message: 'Tối đa 50 danh mục' })
   @IsUUID('all', { each: true, message: 'Danh mục cung cấp không hợp lệ' })
-  categoryIds!: string[];
+  categoryIds?: string[];
 
   @ApiPropertyOptional({ example: 15, default: 15 })
   @IsOptional()

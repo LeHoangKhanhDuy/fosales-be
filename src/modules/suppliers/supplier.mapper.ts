@@ -2,6 +2,27 @@ import type { Prisma } from '@prisma/client';
 import type { SummaryRow } from './suppliers.query';
 import { money } from './suppliers.utils';
 
+export const supplyGroups = {
+  categories: { select: { categoryId: true } },
+  productLinks: {
+    select: { isActive: true, product: { select: { categoryId: true, deletedAt: true } } },
+  },
+} satisfies Prisma.SupplierSelect;
+
+export function groupIds({
+  categories,
+  productLinks,
+}: Prisma.SupplierGetPayload<{ select: typeof supplyGroups }>) {
+  if (!productLinks.length) return categories.map((c) => c.categoryId);
+  return [
+    ...new Set(
+      productLinks.flatMap(({ product, isActive }) =>
+        isActive && !product.deletedAt && product.categoryId ? [product.categoryId] : [],
+      ),
+    ),
+  ];
+}
+
 export const supplierSelect = {
   id: true,
   code: true,
@@ -22,16 +43,16 @@ export const supplierSelect = {
   debt: true,
   createdAt: true,
   updatedAt: true,
-  categories: { select: { categoryId: true } },
+  ...supplyGroups,
 } satisfies Prisma.SupplierSelect;
 
 type SupplierRow = Prisma.SupplierGetPayload<{ select: typeof supplierSelect }>;
 
 export function toSupplierItem(row: SupplierRow, summary?: Omit<SummaryRow, 'id'>) {
-  const { categories, debt, ...supplier } = row;
+  const { productLinks, categories, debt, ...supplier } = row;
   return {
     ...supplier,
-    categoryIds: categories.map((category) => category.categoryId),
+    categoryIds: groupIds({ categories, productLinks }),
     summary: {
       orderCount: summary?.orderCount ?? 0,
       openOrders: summary?.openOrders ?? 0,

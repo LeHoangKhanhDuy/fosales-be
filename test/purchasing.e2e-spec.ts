@@ -74,6 +74,9 @@ const createProduct = async (name?: string, costPrice: number | null = null, sto
   await data.prisma.productStock.create({
     data: { productId: product.id, storeId: await data.store(), quantity: stock },
   });
+  await data.prisma.supplierProduct.create({
+    data: { supplierId, productId: product.id, unitCost: costPrice ?? 7500 },
+  });
   return product;
 };
 
@@ -86,7 +89,8 @@ it('chỉ mở đơn nhận hàng khi quét đúng mã đã liên kết', async 
   const other = await createOrder(items, { place: true });
   const supplierDocNo = 'PGH-' + randomUUID();
   const scan = (code: string) => manager.call('get', '/purchase-orders/receiving/scan/' + code);
-  const bind = (id: string) => manager.call('put', '/purchase-orders/' + id + '/delivery-note', { supplierDocNo });
+  const bind = (id: string) =>
+    manager.call('put', '/purchase-orders/' + id + '/delivery-note', { supplierDocNo });
   expect((await scan(order.code)).status).toBe(404);
   expect((await bind(order.id)).status).toBe(200);
   expect((await bind(other.id)).status).toBe(409);
@@ -127,7 +131,12 @@ const line = (productId: string, scannedQty: number, fields: Record<string, unkn
 const match = (version: number) => ({ headers: { 'If-Match': String(version) } });
 
 const startSession = async (id: string, productId: string) => {
-  const res = await manager.call('put', '/purchase-orders/' + id + '/receiving', draft(productId), match(0));
+  const res = await manager.call(
+    'put',
+    '/purchase-orders/' + id + '/receiving',
+    draft(productId),
+    match(0),
+  );
   expect(res.status).toBe(200);
   return res.body.version as number;
 };
@@ -144,7 +153,12 @@ const receive = (
     'post',
     `/purchase-orders/${id}/receive`,
     { checkIn: { supplierDocNo: 'HD-0001', packageCount: 2, packagingOk: true }, lines, ...fields },
-    { headers: { ...match(version).headers, ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}) } },
+    {
+      headers: {
+        ...match(version).headers,
+        ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}),
+      },
+    },
   );
 
 const draft = (productId: string, scannedQty = 0) => ({
@@ -181,32 +195,71 @@ afterAll(async () => {
 
 it('lọc danh sách tiếp nhận trước khi phân trang và giữ bước đã lưu đến khi nhập đủ', async () => {
   const product = await createProduct();
-  const order = await createOrder([{ productId: product.id, orderedQty: 2, unitCost: 5000 }], { place: true });
+  const order = await createOrder([{ productId: product.id, orderedQty: 2, unitCost: 5000 }], {
+    place: true,
+  });
   const code = 'PGH-' + randomUUID();
-  const queue = async () => (await manager.call('get',
-    `/purchase-orders?receivingOnly=true&tab=all&keyword=${order.code}&pageSize=1`)).body;
+  const queue = async () =>
+    (
+      await manager.call(
+        'get',
+        `/purchase-orders?receivingOnly=true&tab=all&keyword=${order.code}&pageSize=1`,
+      )
+    ).body;
   expect(await queue()).toMatchObject({ total: 0, items: [], tabCounts: { all: 0 } });
-  expect((await manager.call('put', `/purchase-orders/${order.id}/delivery-note`, { supplierDocNo: code })).status).toBe(200);
-  expect((await cashier.call('get', `/purchase-orders/receiving/scan/${code}`)).body.id).toBe(order.id);
+  expect(
+    (
+      await manager.call('put', `/purchase-orders/${order.id}/delivery-note`, {
+        supplierDocNo: code,
+      })
+    ).status,
+  ).toBe(200);
+  expect((await cashier.call('get', `/purchase-orders/receiving/scan/${code}`)).body.id).toBe(
+    order.id,
+  );
   const url = `/purchase-orders/${order.id}/receiving`;
   const initial = { ...draft(product.id), step: 'check-in' };
-  expect((await cashier.call('put', url, initial, { headers: { 'If-Match': '0' } })).body.version).toBe(1);
-  expect(await queue()).toMatchObject({ total: 1, items: [{ id: order.id, receivingStep: 'check-in' }] });
-  expect((await cashier.call('put', url, draft(product.id, 1), { headers: { 'If-Match': '1' } })).body.version).toBe(2);
+  expect(
+    (await cashier.call('put', url, initial, { headers: { 'If-Match': '0' } })).body.version,
+  ).toBe(1);
+  expect(await queue()).toMatchObject({
+    total: 1,
+    items: [{ id: order.id, receivingStep: 'check-in' }],
+  });
+  expect(
+    (await cashier.call('put', url, draft(product.id, 1), { headers: { 'If-Match': '1' } })).body
+      .version,
+  ).toBe(2);
   expect(await queue()).toMatchObject({ items: [{ receivingStep: 'count' }] });
-  expect((await cashier.call('get', `/purchase-orders/${order.id}`)).body.draftReceipt.lines[0].scannedQty).toBe(1);
-  expect((await receive(order.id, [line(product.id, 2)], {}, key(), cashier, 2)).body.order.status).toBe('completed');
-  expect(await queue()).toMatchObject({ total: 1, items: [{ status: 'completed', receivingStep: null }] });
+  expect(
+    (await cashier.call('get', `/purchase-orders/${order.id}`)).body.draftReceipt.lines[0]
+      .scannedQty,
+  ).toBe(1);
+  expect(
+    (await receive(order.id, [line(product.id, 2)], {}, key(), cashier, 2)).body.order.status,
+  ).toBe('completed');
+  expect(await queue()).toMatchObject({
+    total: 1,
+    items: [{ status: 'completed', receivingStep: null }],
+  });
   expect((await cashier.call('get', `/purchase-orders/receiving/scan/${code}`)).status).toBe(404);
 });
 
 it('giữ ảnh hàng lỗi trên đúng dòng khi mở lại bản nháp và phiếu nhập', async () => {
   const product = await createProduct();
   const other = await createProduct();
-  const order = await createOrder([product, other].map(({ id }) => ({
-    productId: id, orderedQty: 2, unitCost: 5000,
-  })), { place: true });
-  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+  const order = await createOrder(
+    [product, other].map(({ id }) => ({
+      productId: id,
+      orderedQty: 2,
+      unitCost: 5000,
+    })),
+    { place: true },
+  );
+  const png = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+    'base64',
+  );
   const uploaded = await manager.upload('/uploads/images', png, 'damage.png');
   expect(uploaded.status).toBe(201);
   const damageImageUrl = uploaded.body.url as string;
@@ -220,7 +273,12 @@ it('giữ ảnh hàng lỗi trên đúng dòng khi mở lại bản nháp và ph
   expect(result.status).toBe(201);
   const detail = await manager.call('get', '/goods-receipts/' + result.body.receipt.id);
   expect(detail.body.lines).toEqual([
-    expect.objectContaining({ productId: product.id, damageImageUrl, damagedQty: 1, acceptedQty: 1 }),
+    expect.objectContaining({
+      productId: product.id,
+      damageImageUrl,
+      damagedQty: 1,
+      acceptedQty: 1,
+    }),
     expect.objectContaining({ productId: other.id, damageImageUrl: null, acceptedQty: 2 }),
   ]);
 });
@@ -328,6 +386,13 @@ describe('Tạo / sửa / đặt / hủy đơn', () => {
 describe('Danh sách', () => {
   it('tab counts, keyword không dấu, quá hạn, summary', async () => {
     const supplier = await createSupplier('Danh sách');
+    await data.prisma.supplierProduct.createMany({
+      data: products.map((product) => ({
+        supplierId: supplier,
+        productId: product.id,
+        unitCost: 5000,
+      })),
+    });
     const milk = { productId: products[0].id, orderedQty: 2, unitCost: 1000 };
     const other = { productId: products[1].id, orderedQty: 2, unitCost: 1000 };
     await createOrder([milk], {}, supplier);
@@ -374,6 +439,101 @@ describe('Danh sách', () => {
   });
 });
 
+describe('Sản phẩm cung cấp', () => {
+  it('chỉ đặt đúng liên kết và kiểm tra lại nháp khi gửi', async () => {
+    const id = await createSupplier('Liên kết');
+    const product = await createProduct();
+    const path = '/suppliers/' + id + '/products';
+    const item = { productId: product.id, unitCost: 6000, orderedQty: 4 };
+    const order = { supplierId: id, expectedDate: tomorrow(), items: [item] };
+    expect((await manager.call('post', '/purchase-orders', order)).body.code).toBe(
+      'PRODUCT_NOT_SUPPLIED',
+    );
+    const terms = {
+      productId: product.id,
+      unitCost: 6000,
+      packSize: 4,
+      minOrderQty: 4,
+      isPreferred: true,
+      isActive: true,
+    };
+    expect((await cashier.call('post', path, { items: [terms] })).status).toBe(403);
+    expect((await manager.call('post', path, { items: [terms] })).status).toBe(201);
+    expect((await manager.call('get', path)).body).toMatchObject([
+      { id: product.id, unitCost: 6000 },
+    ]);
+    expect((await manager.call('get', '/products/' + product.id + '/suppliers')).body).toHaveLength(
+      2,
+    );
+    const small = await manager.call('post', '/purchase-orders', {
+      ...order,
+      items: [{ ...item, orderedQty: 3 }],
+    });
+    expect(small.body.code).toBe('SUPPLIER_MINIMUM');
+    const saved = await manager.call('post', '/purchase-orders', order);
+    expect(saved.status).toBe(201);
+    const draftUrl = '/purchase-orders/' + saved.body.id;
+    expect((await manager.call('patch', path + '/' + product.id, { isActive: false })).status).toBe(
+      200,
+    );
+    expect((await manager.call('patch', draftUrl, { note: 'Cập nhật' })).body.code).toBe(
+      'PRODUCT_NOT_SUPPLIED',
+    );
+    expect((await manager.call('post', draftUrl + '/place')).body.code).toBe(
+      'PRODUCT_NOT_SUPPLIED',
+    );
+    expect((await manager.call('delete', path + '/' + product.id)).status).toBe(200);
+    expect((await manager.call('get', draftUrl)).body.items[0].unitCost).toBe(6000);
+  });
+
+  it('ưu tiên NCC, làm tròn theo thùng và chuyển sang giá thấp nhất khi bỏ ưu tiên', async () => {
+    const id = await createSupplier('Ưu tiên');
+    const product = await createProduct();
+    const path = '/suppliers/' + id + '/products';
+    const row = {
+      productId: product.id,
+      unitCost: 9000,
+      packSize: 12,
+      minOrderQty: 40,
+      isPreferred: true,
+      isActive: true,
+    };
+    expect((await manager.call('post', path, { items: [row] })).status).toBe(201);
+    const key = 'pick' + randomUUID().slice(0, 8);
+    const available = await createProduct(key + ' A', 1000, 99999);
+    const missing = await createProduct(key + ' B');
+    await data.prisma.supplierProduct.deleteMany({ where: { productId: missing.id } });
+    const url = '/purchase-orders/order-products?limit=1&keyword=' + key;
+    const low = await manager.call('get', url);
+    expect(low.body).toMatchObject({
+      total: 1,
+      items: [{ productId: missing.id, supplierId: null, orderedQty: 0 }],
+    });
+    const all = await manager.call('get', url + '&scope=all&page=2');
+    expect(all.body).toMatchObject({
+      total: 2,
+      items: [{ productId: available.id, supplierId, orderedQty: 1 }],
+    });
+    const picker = await manager.call(
+      'get',
+      '/purchase-orders/order-products?limit=1&keyword=' + encodeURIComponent(product.sku),
+    );
+    expect(picker.body.items[0]).toMatchObject({
+      productId: product.id,
+      supplierId: id,
+      isPreferred: true,
+      orderedQty: 48,
+    });
+    const suggest = async () => {
+      const result = await manager.call('get', '/purchase-orders/suggestions?limit=100');
+      return result.body.find((i: { productId: string }) => i.productId === product.id);
+    };
+    expect(await suggest()).toMatchObject({ supplierId: id, unitCost: 9000, orderedQty: 48 });
+    await manager.call('patch', path + '/' + product.id, { isPreferred: false });
+    expect(await suggest()).toMatchObject({ supplierId, unitCost: 7500 });
+  });
+});
+
 describe('Phiên kiểm đếm', () => {
   it('khóa phiên, If-Match, tiếp quản, bỏ nháp', async () => {
     const order = await createOrder(
@@ -406,7 +566,12 @@ describe('Phiên kiểm đếm', () => {
       (await receive(order.id, [line(products[0].id, 10)], {}, key(), manager2, 2)).body.code,
     ).toBe('PURCHASE_RECEIVING_LOCKED');
 
-    const takeover = await manager2.call('put', `${path}?takeover=true`, draft(products[0].id, 5), match(2));
+    const takeover = await manager2.call(
+      'put',
+      `${path}?takeover=true`,
+      draft(products[0].id, 5),
+      match(2),
+    );
     expect(takeover.status).toBe(200);
     expect(takeover.body.version).toBe(3);
 
@@ -427,17 +592,30 @@ describe('Phiên kiểm đếm', () => {
 describe('Nhận hàng', () => {
   it('chặn nhập trực tiếp và thao tác từ phiên cũ kể cả sau khi hủy rồi mở lại', async () => {
     const product = await createProduct();
-    const { id } = await createOrder([{ productId: product.id, orderedQty: 1, unitCost: 5000 }], { place: true });
+    const { id } = await createOrder([{ productId: product.id, orderedQty: 1, unitCost: 5000 }], {
+      place: true,
+    });
     const path = '/purchase-orders/' + id + '/receiving';
-    const submit = (version: number) => receive(id, [line(product.id, 1)], {}, key(), manager, version);
+    const submit = (version: number) =>
+      receive(id, [line(product.id, 1)], {}, key(), manager, version);
     const cancel = (version: number) => manager.call('delete', path, undefined, match(version));
     expect((await submit(1)).status).toBe(409);
     expect((await cancel(1)).status).toBe(409);
     const first = await startSession(id, product.id);
     expect((await manager.call('delete', path)).status).toBe(400);
-    expect((await manager.call('post', '/purchase-orders/' + id + '/receive', {
-      checkIn: draft(product.id).checkIn, lines: [line(product.id, 1)],
-    }, { headers: { 'Idempotency-Key': key() } })).status).toBe(400);
+    expect(
+      (
+        await manager.call(
+          'post',
+          '/purchase-orders/' + id + '/receive',
+          {
+            checkIn: draft(product.id).checkIn,
+            lines: [line(product.id, 1)],
+          },
+          { headers: { 'Idempotency-Key': key() } },
+        )
+      ).status,
+    ).toBe(400);
     const updated = await manager.call('put', path, draft(product.id, 1), match(first));
     expect(updated.status).toBe(200);
     expect((await submit(first)).body.code).toBe('PURCHASE_RECEIVING_CONFLICT');
@@ -634,8 +812,13 @@ describe('Nhận hàng', () => {
     const reopened = await startSession(order.id, milk.id);
     const outside = await receive(order.id, [line(randomUUID(), 1)], {}, key(), manager, reopened);
     expect(outside.body.code).toBe('PURCHASE_LINE_INVALID');
-    expect((await receive(order.id, [line(milk.id, 0)], {}, key(), manager, reopened)).body.code).toBe('PURCHASE_RECEIVE_EMPTY');
-    expect((await receive(order.id, [line(milk.id, 1, { damagedQty: 2 })], {}, key(), manager, reopened)).status).toBe(400);
+    expect(
+      (await receive(order.id, [line(milk.id, 0)], {}, key(), manager, reopened)).body.code,
+    ).toBe('PURCHASE_RECEIVE_EMPTY');
+    expect(
+      (await receive(order.id, [line(milk.id, 1, { damagedQty: 2 })], {}, key(), manager, reopened))
+        .status,
+    ).toBe(400);
   });
 
   it('2 request nhận đồng thời chỉ 1 thành công', async () => {

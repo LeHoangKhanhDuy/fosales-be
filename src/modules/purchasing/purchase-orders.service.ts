@@ -1,6 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
-import { PurchaseOrderListQueryDto, SuggestionQueryDto } from './dto/purchase-query.dto';
+import {
+  OrderProductsQueryDto,
+  PurchaseOrderListQueryDto,
+  SuggestionQueryDto,
+} from './dto/purchase-query.dto';
 import {
   itemProductSelect,
   orderInclude,
@@ -18,7 +22,6 @@ import {
   type TabCountsRow,
 } from './purchase-orders.query';
 import { PurchaseErrors } from './purchasing.errors';
-import { packSizeFor } from './purchasing.utils';
 
 @Injectable()
 export class PurchaseOrdersService {
@@ -84,25 +87,40 @@ export class PurchaseOrdersService {
     return row;
   }
 
-  async suggestions(storeId: string, { supplierId, limit }: SuggestionQueryDto) {
+  async suggestions(storeId: string, query: SuggestionQueryDto) {
+    return (await this.orderProducts(storeId, query)).items;
+  }
+  async orderProducts(storeId: string, query: SuggestionQueryDto | OrderProductsQueryDto) {
+    const { supplierId, limit } = query;
+    const picker = 'scope' in query ? query : undefined;
     const rows = await this.prisma.$queryRaw<SuggestionRow[]>(
-      suggestionsSql(storeId, supplierId, limit),
+      suggestionsSql(storeId, supplierId, limit, picker),
     );
-    if (!rows.length) return [];
+    if (!rows.length) return { items: [], total: 0 };
     const products = await this.prisma.product.findMany({
       where: { id: { in: rows.map((row) => row.id) } },
-      select: { ...itemProductSelect, id: true, price: true, costPrice: true },
+      select: { ...itemProductSelect, id: true },
     });
     const byId = new Map(products.map((product) => [product.id, product]));
-    return rows.flatMap((row) => {
+    const items = rows.flatMap((row) => {
       const product = byId.get(row.id);
       if (!product) return [];
       return [
         {
           ...toItemProduct(product.id, product),
-          orderedQty: Math.max(row.minStock * 3 - row.stock, row.minStock, 1),
-          unitCost: row.lastCost ?? product.costPrice ?? Math.round(product.price * 0.75),
-          packSize: packSizeFor(product.unit?.name),
+          supplierId: row.supplierId,
+          supplierName: row.supplierName,
+          isPreferred: !!row.isPreferred,
+          orderedQty: !row.supplierId
+            ? 0
+            : Math.ceil(
+                (row.stock > row.minStock
+                  ? row.minOrderQty
+                  : Math.max(row.minStock * 3 - row.stock, row.minStock, row.minOrderQty)) /
+                  row.packSize,
+              ) * row.packSize,
+          unitCost: row.unitCost,
+          packSize: row.packSize,
           receivedQty: 0,
           damagedQty: 0,
           stock: row.stock,
@@ -110,6 +128,7 @@ export class PurchaseOrdersService {
         },
       ];
     });
+    return { items, total: rows[0].total ?? items.length };
   }
 
   async get(storeId: string, id: string, receivingOnly = false) {
