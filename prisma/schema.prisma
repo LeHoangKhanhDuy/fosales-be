@@ -795,6 +795,7 @@ model Promotion {
   scopeType        ScopeType             @default(all) @map("scope_type")
   usageLimit       Int?                  @map("usage_limit")
   perCustomerLimit Int?                  @map("per_customer_limit")
+  voucherMode      String                @default("private") @map("voucher_mode") @db.VarChar(10)
   stackable        Boolean               @default(true)
   state            PromotionState        @default(draft)
   startAt          DateTime              @map("start_at")

@@ -30,6 +30,7 @@ export class PromotionDto {
   @ApiProperty({ type: ScopeViewDto }) scope!: ScopeViewDto;
   @ApiProperty({ type: Number, nullable: true }) usageLimit!: number | null;
   @ApiProperty({ type: Number, nullable: true }) perCustomerLimit!: number | null;
+  @ApiProperty() voucherMode!: string;
   @ApiProperty() stackable!: boolean;
   @ApiProperty({ enum: ['draft', 'active', 'paused', 'ended'] }) state!: string;
   @ApiProperty({ enum: PROMOTION_STATUSES, description: 'Trạng thái hiển thị tính sẵn' })
@@ -100,5 +101,6 @@ export class VoucherDto {
   @ApiProperty({ type: Number, nullable: true }) minOrder!: number | null;
   @ApiProperty({ type: String, format: 'date-time', nullable: true }) expiresAt!: Date | null;
   @ApiProperty({ type: ScopeViewDto }) scope!: ScopeViewDto;
+  @ApiProperty() voucherMode!: string;
   @ApiProperty() stackable!: boolean;
 }

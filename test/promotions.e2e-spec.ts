@@ -111,8 +111,35 @@ afterAll(async () => {
   await app?.close();
 });
 
+it('POS xếp hạng theo mức giảm thực và ẩn mã riêng tư', async () => {
+  const hidden = await create();
+  const small = await create({ voucherMode: 'public', discountValue: 90, maxDiscount: 1000 });
+  const automatic = await create({ voucherMode: 'auto', discountValue: 50 });
+  const member = await create({ voucherMode: 'public', perCustomerLimit: 1 });
+  const cart = { items: [{ productId: productA, quantity: 2 }] };
+  const response = await cashier.call('post', '/promotions/vouchers/available', cart);
+  expect(response.status).toBe(200);
+  const options = response.body as { code: string; savings: number; reason: string | null }[];
+  const codes = options.map((v) => v.code);
+  expect(codes).not.toContain(hidden.code);
+  expect((await validate(hidden.code, undefined, cashier)).status).toBe(200);
+  expect(codes.indexOf(automatic.code)).toBeLessThan(codes.indexOf(small.code));
+  expect(options.find((v) => v.code === small.code)?.savings).toBe(1000);
+  expect(options.find((v) => v.code === member.code)).toMatchObject({
+    savings: 0,
+    reason: expect.any(String),
+  });
+  const quote = await cashier.call('post', '/orders/quote', {
+    ...cart,
+    voucherCode: automatic.code,
+  });
+  expect(options.find((v) => v.code === automatic.code)?.savings).toBe(
+    quote.body.totals.voucherDiscount,
+  );
+});
+
 describe('Quyền', () => {
-  it('cashier chỉ gọi được validate', async () => {
+  it('cashier được kiểm tra mã nhưng không quản trị', async () => {
     expect((await cashier.call('get', '/promotions')).status).toBe(403);
     expect((await cashier.call('post', '/promotions', {})).status).toBe(403);
     expect((await cashier.call('get', '/promotions/generate-code')).status).toBe(403);
