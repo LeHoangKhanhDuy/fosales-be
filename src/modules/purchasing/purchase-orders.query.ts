@@ -136,6 +136,7 @@ export const suggestionsSql = (
   LIMIT ${limit}`;
 
 export interface LockedOrder {
+  lastDraftVersion: number;
   id: string;
   code: string;
   status: PurchaseOrderStatus;
@@ -146,7 +147,7 @@ export interface LockedOrder {
 
 export async function lockOrder(tx: Prisma.TransactionClient, storeId: string, id: string) {
   const [row] = await tx.$queryRaw<LockedOrder[]>`
-    SELECT id, code, status, supplier_id AS "supplierId", discount, expected_date AS "expectedDate"
+    SELECT last_draft_version AS "lastDraftVersion", id, code, status, supplier_id AS "supplierId", discount, expected_date AS "expectedDate"
     FROM purchase_orders
     WHERE id = ${id}::uuid AND store_id = ${storeId}::uuid
     FOR UPDATE`;

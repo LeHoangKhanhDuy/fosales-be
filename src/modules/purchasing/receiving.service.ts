@@ -24,9 +24,12 @@ const SCOPE = 'purchase.receive';
 const MAX_DRAFT_BYTES = 1024 * 1024;
 
 const parseVersion = (value: string | undefined) => {
-  if (value === undefined || value === '') return undefined;
-  const version = Number(value.replace(/^W\//, '').replace(/"/g, ''));
-  if (!Number.isInteger(version)) throw PurchaseErrors.draftInvalid('If-Match không hợp lệ');
+  const raw = value?.trim();
+  if (!raw || !/^(?:[0-9]+|(?:W\/)?"[0-9]+")$/.test(raw)) {
+    throw PurchaseErrors.draftInvalid('Cần gửi phiên bản kiểm đếm hợp lệ qua If-Match');
+  }
+  const version = Number(raw.replace(/[^0-9]/g, ''));
+  if (!Number.isSafeInteger(version)) throw PurchaseErrors.draftInvalid('If-Match không hợp lệ');
   return version;
 };
 
@@ -61,21 +64,24 @@ export class ReceivingService {
         include: { startedBy: { select: { name: true } } },
       });
       if (!session) {
-        if (expectedVersion !== undefined && expectedVersion !== 0) {
+        if (expectedVersion !== 0) {
           throw PurchaseErrors.receivingConflict(0);
         }
-        await tx.receivingSession.create({ data: { poId: id, data, startedById: user.id } });
+        const version = po.lastDraftVersion + 1;
+        await tx.receivingSession.create({
+          data: { poId: id, data, version, startedById: user.id },
+        });
         if (po.status !== 'receiving') {
           await tx.purchaseOrder.update({ where: { id }, data: { status: 'receiving' } });
         }
         await addEvents(tx, id, user.id, 'Bắt đầu kiểm đếm hàng');
-        return 1;
+        return version;
       }
       const otherUser = session.startedById !== user.id;
       if (otherUser && this.isActive(session.updatedAt) && !takeover) {
         throw PurchaseErrors.receivingLocked(session.startedBy.name, session.updatedAt);
       }
-      if (expectedVersion !== undefined && expectedVersion !== session.version) {
+      if (expectedVersion !== session.version) {
         throw PurchaseErrors.receivingConflict(session.version);
       }
       const updated = await tx.receivingSession.update({
@@ -93,27 +99,24 @@ export class ReceivingService {
     return { order: await this.orders.listItem(user.storeId, id), version };
   }
 
-  async discard(user: AuthUser, id: string, client: ClientInfo) {
+  async discard(user: AuthUser, id: string, client: ClientInfo, ifMatch: string | undefined) {
+    const version = parseVersion(ifMatch);
     const discarded = await this.prisma.$transaction(async (tx) => {
       const po = await this.lockReceivable(tx, user.storeId, id);
-      await this.assertNotLocked(tx, id, user.id);
-      const { count } = await tx.receivingSession.deleteMany({ where: { poId: id } });
-      if (po.status === 'receiving') {
-        const receipts = await tx.goodsReceipt.count({ where: { poId: id } });
-        await tx.purchaseOrder.update({
-          where: { id },
-          data: { status: receipts ? 'partial' : 'ordered' },
-        });
-      }
-      if (count) await addEvents(tx, id, user.id, 'Bỏ phiên kiểm đếm');
-      return count ? po : null;
-    });
-    if (discarded) {
-      await this.audit.log('PURCHASE_RECEIVING_DISCARDED', client, {
-        userId: user.id,
-        meta: { purchaseOrderId: id, code: discarded.code },
+      await this.assertSession(tx, po, user.id, version);
+      await tx.receivingSession.delete({ where: { poId: id } });
+      const receipts = await tx.goodsReceipt.count({ where: { poId: id } });
+      await tx.purchaseOrder.update({
+        where: { id },
+        data: { status: receipts ? 'partial' : 'ordered', lastDraftVersion: version },
       });
-    }
+      await addEvents(tx, id, user.id, 'Bỏ phiên kiểm đếm');
+      return po;
+    });
+    await this.audit.log('PURCHASE_RECEIVING_DISCARDED', client, {
+      userId: user.id,
+      meta: { purchaseOrderId: id, code: discarded.code },
+    });
     return this.orders.get(user.storeId, id);
   }
 
@@ -123,14 +126,16 @@ export class ReceivingService {
     dto: ReceiveDto,
     key: string | undefined,
     client: ClientInfo,
+    ifMatch: string | undefined,
   ) {
+    const version = parseVersion(ifMatch);
     if (!key) throw PurchaseErrors.idempotencyRequired();
     const outcome = await this.prisma.$transaction(async (tx) => {
       const replayed = await this.idempotency.claim(tx, user.id, key, SCOPE);
       if (replayed) return { receiptId: replayed, replayed: true as const };
       const po = await this.lockReceivable(tx, user.storeId, id);
-      await this.assertNotLocked(tx, id, user.id);
-      const result = await this.commit(tx, user, po, dto);
+      await this.assertSession(tx, po, user.id, version);
+      const result = await this.commit(tx, user, po, dto, version);
       await this.idempotency.save(tx, user.id, key, SCOPE, result.receiptId);
       return { ...result, replayed: false as const };
     });
@@ -150,7 +155,7 @@ export class ReceivingService {
     return { order: await this.orders.get(user.storeId, receipt.poId), receipt };
   }
 
-  private async commit(tx: Tx, user: AuthUser, po: LockedOrder, dto: ReceiveDto) {
+  private async commit(tx: Tx, user: AuthUser, po: LockedOrder, dto: ReceiveDto, version: number) {
     const items = await tx.purchaseOrderItem.findMany({
       where: { poId: po.id },
       orderBy: { lineNo: 'asc' },
@@ -269,7 +274,7 @@ export class ReceivingService {
     const status = plan.completed ? 'completed' : 'partial';
     await tx.purchaseOrder.update({
       where: { id: po.id },
-      data: { status, completedAt: plan.completed ? receivedAt : null },
+      data: { status, lastDraftVersion: version, completedAt: plan.completed ? receivedAt : null },
     });
     await tx.receivingSession.deleteMany({ where: { poId: po.id } });
     await addEvents(
@@ -288,12 +293,21 @@ export class ReceivingService {
     return po;
   }
 
-  private async assertNotLocked(tx: Tx, poId: string, userId: string) {
+  private async assertSession(tx: Tx, po: LockedOrder, userId: string, version: number) {
+    const poId = po.id;
+    if (po.status !== 'receiving') throw PurchaseErrors.receivingConflict(0);
     const session = await tx.receivingSession.findUnique({
       where: { poId },
-      select: { startedById: true, updatedAt: true, startedBy: { select: { name: true } } },
+      select: {
+        version: true,
+        startedById: true,
+        updatedAt: true,
+        startedBy: { select: { name: true } },
+      },
     });
-    if (session && session.startedById !== userId && this.isActive(session.updatedAt)) {
+    if (!session || session.version !== version)
+      throw PurchaseErrors.receivingConflict(session?.version ?? 0);
+    if (session.startedById !== userId) {
       throw PurchaseErrors.receivingLocked(session.startedBy.name, session.updatedAt);
     }
   }
