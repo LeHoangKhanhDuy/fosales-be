@@ -32,7 +32,6 @@ export class PurchaseOrdersService {
       where: {
         storeId,
         status: { in: ['ordered', 'partial', 'receiving'] },
-        supplierDocNo: { not: null },
         OR: [{ supplierDocNo: code }, { code }],
       },
       take: 2,

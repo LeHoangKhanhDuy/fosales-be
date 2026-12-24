@@ -83,7 +83,7 @@ const createProduct = async (name?: string, costPrice: number | null = null, sto
 const stockOf = async (productId: string) =>
   (await data.prisma.productStock.findFirstOrThrow({ where: { productId } })).quantity;
 
-it('chỉ mở đơn nhận hàng khi quét đúng mã đã liên kết', async () => {
+it('mở đơn bằng mã đơn hoặc số phiếu giao đã liên kết', async () => {
   const items = [{ productId: products[0].id, orderedQty: 1, unitCost: 1000 }];
   const order = await createOrder(items, { place: true });
   const other = await createOrder(items, { place: true });
@@ -91,7 +91,10 @@ it('chỉ mở đơn nhận hàng khi quét đúng mã đã liên kết', async 
   const scan = (code: string) => manager.call('get', '/purchase-orders/receiving/scan/' + code);
   const bind = (id: string) =>
     manager.call('put', '/purchase-orders/' + id + '/delivery-note', { supplierDocNo });
-  expect((await scan(order.code)).status).toBe(404);
+  const byCode = await scan(order.code);
+  expect(byCode.status).toBe(200);
+  expect(byCode.body).toMatchObject({ id: order.id, store: { name: expect.any(String) } });
+  expect(byCode.body).toHaveProperty('supplierAddress');
   expect((await bind(order.id)).status).toBe(200);
   expect((await bind(other.id)).status).toBe(409);
   expect((await scan(supplierDocNo.slice(0, -1))).status).toBe(404);
@@ -103,7 +106,7 @@ it('chỉ mở đơn nhận hàng khi quét đúng mã đã liên kết', async 
 });
 
 const createOrder = async (
-  items: { productId: string; orderedQty: number; unitCost: number }[],
+  items: { productId: string; orderedQty: number; unitCost: number; packSize?: number }[],
   fields: Record<string, unknown> = {},
   supplier = supplierId,
 ) => {
@@ -535,6 +538,40 @@ describe('Sản phẩm cung cấp', () => {
 });
 
 describe('Phiên kiểm đếm', () => {
+  it('khôi phục quy cách đơn, kiểm tra thùng và lẻ, nhập đúng 51 đơn vị', async () => {
+    const { id: productId } = await createProduct();
+    const order = await createOrder([{ productId, orderedQty: 51, unitCost: 5000, packSize: 24 }], {
+      place: true,
+    });
+    const url = '/purchase-orders/' + order.id;
+    const body = draft(productId, 51);
+    const saved = await manager.call(
+      'put',
+      url + '/receiving',
+      {
+        ...body,
+        lines: [{ ...body.lines[0], packSize: 12 }],
+      },
+      match(0),
+    );
+    expect(saved.status).toBe(200);
+    expect((await manager.call('get', url)).body.draftReceipt.lines[0]).toMatchObject({
+      packSize: 24,
+      scannedQty: 51,
+    });
+    for (const fields of [
+      { cartonQty: 2, looseQty: 2 },
+      { cartonQty: 1, looseQty: 27 },
+      { cartonQty: 2 },
+    ]) {
+      expect((await receive(order.id, [line(productId, 51, fields)])).status).toBe(400);
+    }
+    expect(await stockOf(productId)).toBe(0);
+    const result = await receive(order.id, [line(productId, 51, { cartonQty: 2, looseQty: 3 })]);
+    expect(result.body.receipt.lines[0]).toMatchObject({ scannedQty: 51, acceptedQty: 51 });
+    expect(await stockOf(productId)).toBe(51);
+  });
+
   it('khóa phiên, If-Match, tiếp quản, bỏ nháp', async () => {
     const order = await createOrder(
       [{ productId: products[0].id, orderedQty: 10, unitCost: 5000 }],

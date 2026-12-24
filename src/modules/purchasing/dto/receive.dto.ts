@@ -60,6 +60,20 @@ export class ReceiveLineDto {
   @Max(QTY_MAX, { message: 'Số lượng đếm quá lớn' })
   scannedQty!: number;
 
+  @ApiPropertyOptional({ example: 2, description: 'Số thùng nguyên theo quy cách đơn đặt hàng' })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(QTY_MAX)
+  cartonQty?: number;
+
+  @ApiPropertyOptional({ example: 3, description: 'Số đơn vị lẻ ngoài thùng' })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(QTY_MAX)
+  looseQty?: number;
+
   @ApiProperty({ example: 0 })
   @IsInt({ message: 'Số lượng hỏng phải là số nguyên' })
   @Min(0, { message: 'Số lượng hỏng không được âm' })
