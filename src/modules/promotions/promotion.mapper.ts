@@ -40,6 +40,7 @@ export const toPromotion = (row: PromotionRow, usage?: Omit<UsageRow, 'promotion
   scope: scopeOf(row),
   usageLimit: row.usageLimit,
   perCustomerLimit: row.perCustomerLimit,
+  voucherMode: row.voucherMode,
   stackable: row.stackable,
   state: row.state,
   status: promotionStatus(row),
@@ -62,5 +63,6 @@ export const toVoucher = (row: PromotionRow) => ({
   minOrder: row.minOrder,
   expiresAt: row.endAt,
   scope: scopeOf(row),
+  voucherMode: row.voucherMode,
   stackable: row.stackable,
 });

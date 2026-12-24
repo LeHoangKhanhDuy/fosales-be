@@ -133,6 +133,11 @@ export class PromotionInputDto {
   @IsBoolean()
   stackable?: boolean;
 
+  @ApiPropertyOptional({ enum: ['public', 'private', 'auto'] })
+  @IsOptional()
+  @IsIn(['public', 'private', 'auto'])
+  voucherMode?: string;
+
   @ApiProperty({ example: '2026-11-25T00:00:00.000+07:00' })
   @IsISO8601({}, { message: 'Ngày bắt đầu không hợp lệ' })
   startAt!: string;

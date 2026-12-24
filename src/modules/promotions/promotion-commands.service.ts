@@ -23,6 +23,7 @@ interface Draft {
   scope: Scope;
   usageLimit: number | null;
   perCustomerLimit: number | null;
+  voucherMode: string;
   stackable: boolean;
   startAt: Date;
   endAt: Date | null;
@@ -48,6 +49,7 @@ function toDraft(input: PromotionInputDto): Draft {
     },
     usageLimit: input.usageLimit ?? null,
     perCustomerLimit: input.perCustomerLimit ?? null,
+    voucherMode: input.voucherMode ?? 'private',
     stackable: input.stackable ?? true,
     startAt: new Date(input.startAt),
     endAt: input.endAt ? new Date(input.endAt) : null,
@@ -130,6 +132,7 @@ export class PromotionCommandsService {
           usageLimit: dto.usageLimit !== undefined ? dto.usageLimit : current.usageLimit,
           perCustomerLimit:
             dto.perCustomerLimit !== undefined ? dto.perCustomerLimit : current.perCustomerLimit,
+          voucherMode: dto.voucherMode ?? current.voucherMode,
           stackable: dto.stackable ?? current.stackable,
           startAt: dto.startAt ?? current.startAt.toISOString(),
           endAt: dto.endAt !== undefined ? dto.endAt : (current.endAt?.toISOString() ?? null),

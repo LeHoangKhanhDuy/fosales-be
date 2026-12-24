@@ -1,3 +1,4 @@
+import { VoucherOptionsController } from './voucher-options.controller';
 import { Module } from '@nestjs/common';
 import { AuditModule } from '../audit/audit.module';
 import { CustomersModule } from '../customers/customers.module';
@@ -13,7 +14,7 @@ import { ReturnsService } from './returns.service';
 
 @Module({
   imports: [AuditModule, IdempotencyModule, StockModule, CustomersModule, PromotionsModule],
-  controllers: [OrdersController, ReturnsController],
+  controllers: [VoucherOptionsController, OrdersController, ReturnsController],
   providers: [OrdersService, OrderCommandsService, ReturnsService, PricingService],
   exports: [OrdersService, PricingService],
 })
