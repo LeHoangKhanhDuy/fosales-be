@@ -16,13 +16,7 @@ import { addEvents } from './purchase-events';
 import { lockOrder } from './purchase-orders.query';
 import { PurchaseOrdersService } from './purchase-orders.service';
 import { PurchaseErrors } from './purchasing.errors';
-import {
-  formatDateOnly,
-  isPastDate,
-  MAX_ORDER_VALUE,
-  packSizeFor,
-  toDateOnly,
-} from './purchasing.utils';
+import { formatDateOnly, isPastDate, MAX_ORDER_VALUE, toDateOnly } from './purchasing.utils';
 
 type Tx = Prisma.TransactionClient;
 type OrderInput = Required<Omit<PurchaseOrderInputDto, 'note'>> & { note: string | null };
@@ -195,12 +189,23 @@ export class PurchaseOrderCommandsService {
     if (Number.isNaN(expectedDate.getTime())) throw PurchaseErrors.expectedDateInvalid();
     if (checkDate && isPastDate(expectedDate)) throw PurchaseErrors.expectedDateInvalid();
     const products = await tx.product.findMany({
-      where: { id: { in: ids }, deletedAt: null },
-      select: { id: true, unit: { select: { name: true } } },
+      where: { id: { in: ids }, deletedAt: null, status: 'active' },
+      select: { id: true, name: true },
     });
-    const units = new Map(products.map((product) => [product.id, product.unit?.name]));
-    const missing = ids.filter((productId) => !units.has(productId));
+    const names = new Map(products.map((product) => [product.id, product.name]));
+    const missing = ids.filter((id) => !names.has(id));
     if (missing.length) throw PurchaseErrors.productInvalid(missing);
+    const links = await tx.$queryRaw<{ id: string; packSize: number; minimum: number }[]>`
+      SELECT product_id AS id, pack_size AS "packSize", min_order_qty AS minimum
+      FROM supplier_products WHERE supplier_id=${input.supplierId}::uuid
+      AND product_id=ANY(${ids}::uuid[]) AND is_active ORDER BY product_id FOR SHARE`;
+    const terms = new Map(links.map((link) => [link.id, link]));
+    for (const item of input.items) {
+      const link = terms.get(item.productId);
+      const name = names.get(item.productId)!;
+      if (!link) throw PurchaseErrors.notSupplied(name);
+      if (item.orderedQty < link.minimum) throw PurchaseErrors.minimum(name, link.minimum);
+    }
     const subtotal = input.items.reduce((sum, item) => sum + item.orderedQty * item.unitCost, 0);
     if (subtotal > MAX_ORDER_VALUE) throw PurchaseErrors.totalTooLarge();
     if (input.discount > subtotal) throw PurchaseErrors.discountInvalid();
@@ -211,7 +216,7 @@ export class PurchaseOrderCommandsService {
         lineNo: index + 1,
         orderedQty: item.orderedQty,
         unitCost: item.unitCost,
-        packSize: item.packSize ?? packSizeFor(units.get(item.productId)),
+        packSize: item.packSize ?? terms.get(item.productId)!.packSize,
       })),
     };
   }

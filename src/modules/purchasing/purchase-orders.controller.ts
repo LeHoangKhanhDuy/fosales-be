@@ -34,7 +34,11 @@ import {
   DeliveryNoteDto,
   UpdatePurchaseOrderDto,
 } from './dto/purchase-order.dto';
-import { PurchaseOrderListQueryDto, SuggestionQueryDto } from './dto/purchase-query.dto';
+import {
+  OrderProductsQueryDto,
+  PurchaseOrderListQueryDto,
+  SuggestionQueryDto,
+} from './dto/purchase-query.dto';
 import {
   PurchaseOrderDto,
   PurchaseOrderPageDto,
@@ -76,6 +80,11 @@ export class PurchaseOrdersController {
     return this.orders.summary(user.storeId);
   }
 
+  @Get('order-products')
+  orderProducts(@CurrentUser() user: AuthUser, @Query() query: OrderProductsQueryDto) {
+    return this.orders.orderProducts(user.storeId, query);
+  }
+
   @Get('suggestions')
   @ApiOkResponse({ type: [SuggestionDto] })
   suggestions(@CurrentUser() user: AuthUser, @Query() query: SuggestionQueryDto) {
@@ -93,7 +102,12 @@ export class PurchaseOrdersController {
   @Put(':id/delivery-note')
   @ApiOkResponse({ type: PurchaseOrderDto })
   @ApiErrors(400, 404, 409)
-  bindDeliveryNote(@CurrentUser() user: AuthUser, @orderId() id: string, @Body() dto: DeliveryNoteDto, @Client() client: ClientInfo) {
+  bindDeliveryNote(
+    @CurrentUser() user: AuthUser,
+    @orderId() id: string,
+    @Body() dto: DeliveryNoteDto,
+    @Client() client: ClientInfo,
+  ) {
     return this.commands.bindDeliveryNote(user, id, dto.supplierDocNo, client);
   }
 
@@ -151,7 +165,11 @@ export class PurchaseOrdersController {
 
   @Put(':id/receiving')
   @Roles('admin', 'manager', 'cashier')
-  @ApiHeader({ name: 'If-Match', required: false, description: 'draftVersion hiện có; lệch → 409' })
+  @ApiHeader({
+    name: 'If-Match',
+    required: true,
+    description: '0 khi bắt đầu, draftVersion khi lưu hoặc tiếp quản',
+  })
   @ApiQuery({ name: 'takeover', required: false, type: Boolean })
   @ApiBody({ type: ReceivingDraftBodyDto })
   @ApiOkResponse({ type: ReceivingSavedDto })
@@ -173,14 +191,21 @@ export class PurchaseOrdersController {
   }
 
   @Delete(':id/receiving')
+  @ApiHeader({ name: 'If-Match', required: true, description: 'draftVersion của phiên hiện tại' })
   @Roles('admin', 'manager', 'cashier')
   @ApiOkResponse({ type: PurchaseOrderDto })
   @ApiErrors(404, 409)
-  discard(@CurrentUser() user: AuthUser, @orderId() id: string, @Client() client: ClientInfo) {
-    return this.receiving.discard(user, id, client);
+  discard(
+    @Headers('if-match') version: string | undefined,
+    @CurrentUser() user: AuthUser,
+    @orderId() id: string,
+    @Client() client: ClientInfo,
+  ) {
+    return this.receiving.discard(user, id, client, version);
   }
 
   @Post(':id/receive')
+  @ApiHeader({ name: 'If-Match', required: true, description: 'draftVersion của phiên hiện tại' })
   @Roles('admin', 'manager', 'cashier')
   @ApiHeader({
     name: 'Idempotency-Key',
@@ -192,10 +217,11 @@ export class PurchaseOrdersController {
   receive(
     @CurrentUser() user: AuthUser,
     @orderId() id: string,
+    @Headers('if-match') version: string | undefined,
     @Body() dto: ReceiveDto,
     @Headers('idempotency-key') key: string | undefined,
     @Client() client: ClientInfo,
   ) {
-    return this.receiving.receive(user, id, dto, parseIdempotencyKey(key), client);
+    return this.receiving.receive(user, id, dto, parseIdempotencyKey(key), client, version);
   }
 }

@@ -1,10 +1,19 @@
 import { AppException } from '../../common/app-exception';
 
 export const PurchaseErrors = {
-  deliveryConflict: () => new AppException(409, 'DELIVERY_CODE_CONFLICT', 'Mã phiếu giao trùng với mã của đơn khác'),
+  deliveryConflict: () =>
+    new AppException(409, 'DELIVERY_CODE_CONFLICT', 'Mã phiếu giao trùng với mã của đơn khác'),
   notFound: () => new AppException(404, 'PURCHASE_ORDER_NOT_FOUND', 'Không tìm thấy đơn đặt hàng'),
   receiptNotFound: () =>
     new AppException(404, 'GOODS_RECEIPT_NOT_FOUND', 'Không tìm thấy phiếu nhập'),
+  notSupplied: (name: string) =>
+    new AppException(
+      400,
+      'PRODUCT_NOT_SUPPLIED',
+      name + ' không thuộc danh sách đang cung cấp của nhà cung cấp này',
+    ),
+  minimum: (name: string, qty: number) =>
+    new AppException(400, 'SUPPLIER_MINIMUM', name + ' cần đặt tối thiểu ' + qty + ' đơn vị'),
   itemsRequired: () =>
     new AppException(400, 'PURCHASE_ITEMS_REQUIRED', 'Đơn đặt hàng cần ít nhất 1 sản phẩm'),
   productInvalid: (productIds: string[]) =>

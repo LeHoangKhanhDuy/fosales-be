@@ -53,7 +53,7 @@ export class SupplierCommandsService {
 
   async create(user: AuthUser, dto: CreateSupplierDto, client: ClientInfo) {
     const {
-      categoryIds,
+      categoryIds = [],
       code,
       status = 'active',
       suspendReason,
@@ -95,12 +95,11 @@ export class SupplierCommandsService {
       .$transaction(async (tx) => {
         const current = await tx.supplier.findUnique({
           where: { id },
-          include: { _count: { select: { categories: true } } },
         });
         if (!current) throw SupplierErrors.notFound();
         const next = { ...current, ...fields };
         const requiredFields = ['taxCode', 'email', 'bankName', 'bankAccount', 'bankHolder'] as const;
-        if (requiredFields.some((key) => !next[key]?.trim()) || !(categoryIds?.length ?? current._count.categories)) {
+        if (requiredFields.some((key) => !next[key]?.trim())) {
           throw new AppException(400, 'VALIDATION_ERROR', 'Vui lòng bổ sung thông tin bắt buộc và chọn nhóm hàng cung cấp');
         }
         const state = touchesStatus

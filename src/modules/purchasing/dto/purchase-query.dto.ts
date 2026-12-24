@@ -93,3 +93,23 @@ export class SuggestionQueryDto {
   @Max(100, { message: 'Tối đa 100' })
   limit: number = 30;
 }
+
+export class OrderProductsQueryDto extends SuggestionQueryDto {
+  @ApiPropertyOptional()
+  @IsOptional()
+  @Trim()
+  @IsString()
+  @MaxLength(100)
+  keyword?: string;
+
+  @ApiPropertyOptional({ default: 1 })
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(1000000)
+  page = 1;
+
+  @ApiPropertyOptional({ enum: ['low', 'all'] })
+  @IsIn(['low', 'all'])
+  scope: 'low' | 'all' = 'low';
+}

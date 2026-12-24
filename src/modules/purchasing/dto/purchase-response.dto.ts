@@ -22,6 +22,8 @@ export class PurchaseOrderItemDto extends ItemProductDto {
 }
 
 export class SuggestionDto extends PurchaseOrderItemDto {
+  @ApiProperty({ format: 'uuid' }) supplierId!: string;
+  @ApiProperty() supplierName!: string;
   @ApiProperty({ example: 3 }) stock!: number;
   @ApiProperty({ example: 20 }) minStock!: number;
 }
@@ -131,7 +133,7 @@ export class PurchaseOrderDto extends PurchaseOrderListItemDto {
   @ApiProperty({ type: [GoodsReceiptDto] }) receipts!: GoodsReceiptDto[];
   @ApiProperty({ type: Object, nullable: true, description: 'ReceivingDraft của FE' })
   draftReceipt!: Record<string, unknown> | null;
-  @ApiProperty({ type: Number, nullable: true, description: 'Gửi lại qua If-Match khi lưu nháp' })
+  @ApiProperty({ type: Number, nullable: true, description: 'Gửi qua If-Match khi lưu, hủy hoặc xác nhận phiên' })
   draftVersion!: number | null;
 }
 
