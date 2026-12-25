@@ -443,6 +443,25 @@ describe('Danh sách', () => {
 });
 
 describe('Sản phẩm cung cấp', () => {
+  it('đồng bộ giá vốn từng đơn vị theo NCC ưu tiên và dự phòng', async () => {
+    const second = await createSupplier('Đồng bộ giá vốn');
+    const { id } = await createProduct('Giá lẻ', 5000);
+    const path = '/suppliers/' + second + '/products';
+    const price = async () => (await manager.call('get', '/products/' + id)).body.costPrice;
+    const terms = { productId: id, unitCost: 12000, packSize: 10, minOrderQty: 1, isPreferred: true, isActive: true };
+    expect((await manager.call('post', path, { items: [terms] })).status).toBe(201);
+    expect(await price()).toBe(12000);
+    await manager.call('patch', path + '/' + id, { unitCost: 11000 });
+    expect(await price()).toBe(11000);
+    await manager.call('patch', path + '/' + id, { isPreferred: false });
+    expect(await price()).toBe(5000);
+    expect((await manager.call('get', path)).body[0]).toMatchObject({ costPrice: 5000, unitCost: 11000 });
+    await manager.call('patch', path + '/' + id, { unitCost: 0 });
+    expect(await price()).toBe(0);
+    await manager.call('delete', path + '/' + id);
+    expect(await price()).toBe(5000);
+  });
+
   it('chỉ đặt đúng liên kết và kiểm tra lại nháp khi gửi', async () => {
     const id = await createSupplier('Liên kết');
     const product = await createProduct();

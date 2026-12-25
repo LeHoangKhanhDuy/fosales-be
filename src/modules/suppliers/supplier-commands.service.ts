@@ -1,3 +1,4 @@
+import { supplierProductIds, syncProductCosts } from './sync-product-costs';
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type { AuthUser } from '../../common/auth-user';
@@ -121,6 +122,7 @@ export class SupplierCommandsService {
             data: categoryIds.map((categoryId) => ({ supplierId: id, categoryId })),
           });
         }
+        const ids = touchesStatus ? await supplierProductIds(tx, id) : [];
         await tx.supplier.update({
           where: { id },
           data: {
@@ -130,6 +132,7 @@ export class SupplierCommandsService {
             searchKey: supplierSearchKey(next),
           },
         });
+        await syncProductCosts(tx, ids);
       })
       .catch(uniqueErrors);
 
@@ -152,7 +155,11 @@ export class SupplierCommandsService {
       select: { status: true },
     });
     if (!previous) throw SupplierErrors.notFound();
-    await this.prisma.supplier.update({ where: { id }, data: { status: dto.status, ...state } });
+    await this.prisma.$transaction(async (tx) => {
+      const ids = await supplierProductIds(tx, id);
+      await tx.supplier.update({ where: { id }, data: { status: dto.status, ...state } });
+      await syncProductCosts(tx, ids);
+    });
     await this.audit.log('SUPPLIER_STATUS_CHANGED', client, {
       userId: user.id,
       meta: {
@@ -181,7 +188,9 @@ export class SupplierCommandsService {
       if (ledgerCount || paymentCount || orderCount) {
         throw SupplierErrors.hasTransactions(ledgerCount, orderCount);
       }
+      const ids = await supplierProductIds(tx, id);
       await tx.supplier.delete({ where: { id } });
+      await syncProductCosts(tx, ids);
       return supplier;
     });
     await this.audit.log('SUPPLIER_DELETED', client, { userId: user.id, meta: { id, ...removed } });
