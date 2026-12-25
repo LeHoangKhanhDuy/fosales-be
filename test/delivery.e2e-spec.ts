@@ -3,11 +3,15 @@ import { createTestApp, TestClient, TestData } from './support';
 import { shippingFee } from '../src/modules/delivery/delivery-maps.service';
 import { AppConfig } from '../src/config/app-config';
 
-it('tính theo mét, miễn phí đoạn đầu', () => {
+it('chỉ tính km tròn sau khi trừ quãng đường miễn phí', () => {
   const rate = { price: 5000, freeMeters: 2000 };
   expect(shippingFee(rate, 1500)).toBe(0);
   expect(shippingFee(rate, 2000)).toBe(0);
-  expect(shippingFee(rate, 4500)).toBe(12500);
+  expect(shippingFee(rate, 2999)).toBe(0);
+  expect(shippingFee(rate, 3000)).toBe(5000);
+  expect(shippingFee(rate, 4500)).toBe(10000);
+  expect(shippingFee({ price: 5000, freeMeters: 0 }, 2345)).toBe(10000);
+  expect(shippingFee({ price: 5000, freeMeters: 1000 }, 2345)).toBe(5000);
 });
 it('cách ly cửa hàng, nháp, báo phí, COD, chống ghi trùng, hoàn kho', async () => {
   const app = await createTestApp();
@@ -69,7 +73,7 @@ it('cách ly cửa hàng, nháp, báo phí, COD, chống ghi trùng, hoàn kho',
       meters = 4500;
     const signature = createHmac('sha256', app.get(AppConfig).jwtSecret)
       .update(
-        JSON.stringify(['delivery-v1', storeId, 5000, 2000, origin, address, meters, expires]),
+        JSON.stringify(['delivery-v2', storeId, 5000, 2000, origin, address, meters, expires]),
       )
       .digest('hex');
     const body = {
@@ -92,7 +96,7 @@ it('cách ly cửa hàng, nháp, báo phí, COD, chống ghi trùng, hoàn kho',
     expect(order.body).toMatchObject({
       channel: 'delivery',
       status: 'pending',
-      totals: { total: 112500, shippingFee: 12500 },
+      totals: { total: 110000, shippingFee: 10000 },
     });
     await cashier.call('post', '/deliveries', body);
     expect(await qty()).toBe(3);

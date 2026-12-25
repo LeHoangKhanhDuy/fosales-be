@@ -22,7 +22,8 @@ export interface RouteProof {
   signature: string;
 }
 export function shippingFee(rate: Pick<DeliveryRate, 'price' | 'freeMeters'>, meters: number) {
-  return Math.round((Math.max(0, meters - rate.freeMeters) * rate.price) / 1000);
+  const billableKm = Math.floor(Math.max(0, meters - rate.freeMeters) / 1000);
+  return billableKm * rate.price;
 }
 const unavailable = () =>
   new AppException(
@@ -103,7 +104,7 @@ export class DeliveryMaps {
     return createHmac('sha256', this.config.jwtSecret)
       .update(
         JSON.stringify([
-          'delivery-v1',
+          'delivery-v2',
           rate.storeId,
           rate.price,
           rate.freeMeters,
