@@ -62,8 +62,11 @@ function summary(filter: SupplierFilter) {
   if (filter.id) conditions.push(Prisma.sql`s.id = ${filter.id}::uuid`);
   if (filter.categoryId) {
     conditions.push(Prisma.sql`EXISTS (
-      SELECT 1 FROM supplier_categories sc
-      WHERE sc.supplier_id = s.id AND sc.category_id = ${filter.categoryId}::uuid)`);
+      SELECT 1 FROM supplier_products sp JOIN products p ON p.id=sp.product_id
+      WHERE sp.supplier_id=s.id AND sp.is_active AND p.deleted_at IS NULL AND p.category_id=${filter.categoryId}::uuid
+      UNION ALL SELECT 1 FROM supplier_categories sc
+      WHERE sc.supplier_id = s.id AND NOT EXISTS (SELECT 1 FROM supplier_products x WHERE x.supplier_id=s.id)
+        AND sc.category_id = ${filter.categoryId}::uuid)`);
   }
   return Prisma.sql`
     WITH totals AS (

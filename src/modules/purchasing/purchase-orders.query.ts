@@ -2,7 +2,7 @@ import { Prisma, type PurchaseOrderStatus } from '@prisma/client';
 import { escapeLike } from '../products/products.utils';
 import { searchTerm } from '../suppliers/suppliers.utils';
 import { toNameKey } from '../../common/utils/text';
-import type { PurchaseTab } from './dto/purchase-query.dto';
+import type { OrderProductsQueryDto, PurchaseTab } from './dto/purchase-query.dto';
 import { vnToday } from './purchasing.utils';
 
 export interface PurchaseFilter {
@@ -28,9 +28,15 @@ export interface TabCountsRow {
 
 export interface SuggestionRow {
   id: string;
+  total: number;
+  isPreferred: boolean;
   stock: number;
   minStock: number;
-  lastCost: number | null;
+  supplierId: string;
+  supplierName: string;
+  unitCost: number;
+  minOrderQty: number;
+  packSize: number;
 }
 
 const TABS: Record<PurchaseTab, Prisma.Sql> = {
@@ -110,32 +116,33 @@ export const suggestionsSql = (
   storeId: string,
   supplierId: string | undefined,
   limit: number,
-) => Prisma.sql`
-  SELECT p.id, COALESCE(ps.quantity, 0)::int AS stock, p.min_stock AS "minStock", lc.unit_cost AS "lastCost"
+  picker?: OrderProductsQueryDto,
+) => {
+  const term = picker?.keyword;
+  const pattern = term ? '%' + escapeLike(term) + '%' : '';
+  return Prisma.sql`
+  SELECT ${picker ? Prisma.sql`count(*) OVER()::int AS total,` : Prisma.empty} p.id, COALESCE(ps.quantity, 0)::int AS stock, p.min_stock AS "minStock", offer.*
   FROM products p
   LEFT JOIN product_stocks ps ON ps.product_id = p.id AND ps.store_id = ${storeId}::uuid
-  LEFT JOIN LATERAL (
-    SELECT l.unit_cost FROM goods_receipt_lines l
-    JOIN goods_receipts r ON r.id = l.receipt_id
-    WHERE l.product_id = p.id AND l.accepted_qty > 0
-      ${supplierId ? Prisma.sql`AND r.supplier_id = ${supplierId}::uuid` : Prisma.empty}
-    ORDER BY r.received_at DESC, l.line_no DESC
+  ${picker && !supplierId ? Prisma.sql`LEFT` : Prisma.empty} JOIN LATERAL (
+    SELECT sp.is_preferred AS "isPreferred", sp.supplier_id AS "supplierId", s.name AS "supplierName",
+      sp.unit_cost AS "unitCost", sp.pack_size AS "packSize", sp.min_order_qty AS "minOrderQty"
+    FROM supplier_products sp JOIN suppliers s ON s.id=sp.supplier_id
+    WHERE sp.product_id=p.id AND sp.is_active AND s.status='active'
+      ${supplierId ? Prisma.sql`AND sp.supplier_id = ${supplierId}::uuid` : Prisma.empty}
+    ORDER BY sp.is_preferred DESC, sp.unit_cost, s.code
     LIMIT 1
-  ) lc ON TRUE
-  WHERE p.deleted_at IS NULL AND p.status = 'active'
-    AND COALESCE(ps.quantity, 0) <= p.min_stock
-    ${
-      supplierId
-        ? Prisma.sql`AND (
-            NOT EXISTS (SELECT 1 FROM supplier_categories sc WHERE sc.supplier_id = ${supplierId}::uuid)
-            OR p.category_id IN (SELECT sc.category_id FROM supplier_categories sc WHERE sc.supplier_id = ${supplierId}::uuid))`
-        : Prisma.empty
-    }
+  ) offer ON TRUE
+  WHERE p.deleted_at IS NULL AND p.status='active' 
+  ${picker?.scope === 'all' ? Prisma.empty : Prisma.sql`AND COALESCE(ps.quantity,0)<=p.min_stock`}
+  ${term ? Prisma.sql`AND (p.search_key LIKE ${'%' + escapeLike(toNameKey(term)) + '%'} OR p.barcode ILIKE ${pattern} OR p.sku ILIKE ${pattern})` : Prisma.empty}
   ORDER BY (COALESCE(ps.quantity, 0) <= 0) DESC,
     COALESCE(ps.quantity, 0)::float / GREATEST(p.min_stock, 1) ASC, p.name ASC, p.id
-  LIMIT ${limit}`;
+  LIMIT ${limit} OFFSET ${picker ? (picker.page - 1) * limit : 0}`;
+};
 
 export interface LockedOrder {
+  lastDraftVersion: number;
   id: string;
   code: string;
   status: PurchaseOrderStatus;
@@ -146,7 +153,7 @@ export interface LockedOrder {
 
 export async function lockOrder(tx: Prisma.TransactionClient, storeId: string, id: string) {
   const [row] = await tx.$queryRaw<LockedOrder[]>`
-    SELECT id, code, status, supplier_id AS "supplierId", discount, expected_date AS "expectedDate"
+    SELECT last_draft_version AS "lastDraftVersion", id, code, status, supplier_id AS "supplierId", discount, expected_date AS "expectedDate"
     FROM purchase_orders
     WHERE id = ${id}::uuid AND store_id = ${storeId}::uuid
     FOR UPDATE`;

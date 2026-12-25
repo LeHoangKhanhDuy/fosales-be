@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { groupIds, supplyGroups } from './supplier.mapper';
 import type { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import {
@@ -67,20 +68,34 @@ export class SuppliersService {
   async options({ status, categoryId }: SupplierOptionsQueryDto) {
     await this.reactivateExpired();
     const rows = await this.prisma.supplier.findMany({
-      where: { status, ...(categoryId ? { categories: { some: { categoryId } } } : {}) },
+      where: {
+        status,
+        ...(categoryId
+          ? {
+              OR: [
+                { productLinks: { none: {} }, categories: { some: { categoryId } } },
+                {
+                  productLinks: {
+                    some: { isActive: true, product: { categoryId, deletedAt: null } },
+                  },
+                },
+              ],
+            }
+          : {}),
+      },
       select: {
         id: true,
         code: true,
         name: true,
         paymentTermDays: true,
         status: true,
-        categories: { select: { categoryId: true } },
+        ...supplyGroups,
       },
       orderBy: [{ nameKey: 'asc' }, { id: 'asc' }],
     });
-    return rows.map(({ categories, ...row }) => ({
+    return rows.map(({ productLinks, categories, ...row }) => ({
       ...row,
-      categoryIds: categories.map((c) => c.categoryId),
+      categoryIds: groupIds({ categories, productLinks }),
     }));
   }
 

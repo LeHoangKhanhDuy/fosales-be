@@ -22,6 +22,8 @@ export class PurchaseOrderItemDto extends ItemProductDto {
 }
 
 export class SuggestionDto extends PurchaseOrderItemDto {
+  @ApiProperty({ format: 'uuid' }) supplierId!: string;
+  @ApiProperty() supplierName!: string;
   @ApiProperty({ example: 3 }) stock!: number;
   @ApiProperty({ example: 20 }) minStock!: number;
 }
@@ -125,13 +127,22 @@ export class PurchaseOrderListItemDto {
   @ApiProperty({ type: String, nullable: true }) receivingBy!: string | null;
 }
 
+class ReceivingStoreDto {
+  @ApiProperty() code!: string;
+  @ApiProperty() name!: string;
+  @ApiProperty({ type: String, nullable: true }) address!: string | null;
+  @ApiProperty({ type: Object, nullable: true }) company!: {name: string} | null;
+}
+
 export class PurchaseOrderDto extends PurchaseOrderListItemDto {
+  @ApiProperty({ type: ReceivingStoreDto }) store!: ReceivingStoreDto;
+  @ApiProperty({ type: String, nullable: true }) supplierAddress!: string | null;
   @ApiProperty({ type: [PurchaseOrderItemDto] }) items!: PurchaseOrderItemDto[];
   @ApiProperty({ type: [HistoryDto] }) history!: HistoryDto[];
   @ApiProperty({ type: [GoodsReceiptDto] }) receipts!: GoodsReceiptDto[];
   @ApiProperty({ type: Object, nullable: true, description: 'ReceivingDraft của FE' })
   draftReceipt!: Record<string, unknown> | null;
-  @ApiProperty({ type: Number, nullable: true, description: 'Gửi lại qua If-Match khi lưu nháp' })
+  @ApiProperty({ type: Number, nullable: true, description: 'Gửi qua If-Match khi lưu, hủy hoặc xác nhận phiên' })
   draftVersion!: number | null;
 }
 
