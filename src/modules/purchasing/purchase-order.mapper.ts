@@ -22,7 +22,7 @@ export const receiptInclude = {
 } satisfies Prisma.GoodsReceiptInclude;
 
 export const orderInclude = {
-  store: { select: { code: true, name: true, address: true, company: nameOnly } },
+  store: { select: { code: true, name: true, address: true } },
   supplier: { select: { name: true, address: true } },
   createdBy: nameOnly,
   items: { orderBy: { lineNo: 'asc' }, include: { product: { select: productSelect } } },

@@ -1,3 +1,4 @@
+import { syncProductCosts } from './sync-product-costs';
 import { Injectable } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -21,6 +22,7 @@ export class SupplierProductsService {
             name: true,
             barcode: true,
             price: true,
+            costPrice: true,
             categoryId: true,
             image: true,
             imageFit: true,
@@ -46,7 +48,6 @@ export class SupplierProductsService {
         categoryId: product.categoryId ?? '',
         stock: stocks[0]?.quantity ?? 0,
         unit: unit?.name ?? '',
-        costPrice: unitCost,
         unitCost,
         packSize,
         minOrderQty,
@@ -93,9 +94,11 @@ export class SupplierProductsService {
           where: { productId: { in: preferred }, isPreferred: true },
           data: { isPreferred: false },
         });
-      return tx.supplierProduct.createMany({
+      const result = await tx.supplierProduct.createMany({
         data: items.map((i) => ({ ...i, supplierId, isPreferred: i.isPreferred && i.isActive })),
       });
+      await syncProductCosts(tx, ids);
+      return result;
     });
   }
 
@@ -105,7 +108,11 @@ export class SupplierProductsService {
       const where = { supplierId_productId: { supplierId, productId } };
       const current = await tx.supplierProduct.findUnique({ where });
       if (!current) throw new AppException(404, 'LINK_MISSING', 'Không tìm thấy liên kết sản phẩm');
-      if (!patch) return tx.supplierProduct.delete({ where });
+      if (!patch) {
+        const removed = await tx.supplierProduct.delete({ where });
+        await syncProductCosts(tx, [productId]);
+        return removed;
+      }
       const isPreferred =
         (patch.isActive ?? current.isActive) && (patch.isPreferred ?? current.isPreferred);
       if (isPreferred)
@@ -113,7 +120,9 @@ export class SupplierProductsService {
           where: { productId, isPreferred: true },
           data: { isPreferred: false },
         });
-      return tx.supplierProduct.update({ where, data: { ...patch, isPreferred } });
+      const updated = await tx.supplierProduct.update({ where, data: { ...patch, isPreferred } });
+      await syncProductCosts(tx, [productId]);
+      return updated;
     });
   }
 }
