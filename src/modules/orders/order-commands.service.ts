@@ -18,6 +18,7 @@ import { OrdersService } from './orders.service';
 import { CANCEL_WINDOW_MS, planPayments, vnDay } from './orders.utils';
 import { PricingService, toQuote } from './pricing.service';
 
+import { deliveryPayment, finishDelivery, type DeliveryOrder } from '../delivery/delivery-order';
 type Tx = Prisma.TransactionClient;
 
 @Injectable()
@@ -40,11 +41,22 @@ export class OrderCommandsService {
       .then(toQuote);
   }
 
-  async create(user: AuthUser, dto: CreateOrderDto, key: string | undefined, client: ClientInfo) {
+  async create(
+    user: AuthUser,
+    dto: CreateOrderDto,
+    key: string | undefined,
+    client: ClientInfo,
+    delivery?: DeliveryOrder,
+  ) {
     if (!key) throw OrderErrors.idempotencyRequired();
     const outcome = await this.prisma.$transaction(
       async (tx) => {
-        const replayed = await this.idempotency.claim(tx, user.id, key, 'order.create');
+        const replayed = await this.idempotency.claim(
+          tx,
+          user.id,
+          key,
+          delivery ? 'delivery.create' : 'order.create',
+        );
         if (replayed) return { orderId: replayed, replayed: true as const };
         const priced = await this.pricing.price(
           tx,
@@ -53,7 +65,10 @@ export class OrderCommandsService {
         );
         if (dto.expectedTotal !== priced.totals.total)
           throw OrderErrors.totalChanged(toQuote(priced));
-        const plan = planPayments(priced.totals.due, dto.payments);
+        const total = priced.totals.total + (delivery?.fee ?? 0);
+        const plan = delivery
+          ? deliveryPayment(total, delivery.method)
+          : planPayments(priced.totals.due, dto.payments);
         const code = await nextDailyCode(tx, 'orders', 'HD');
         await this.takeStock(tx, user, code, priced.lines, priced.allowNegativeStock);
 
@@ -81,7 +96,9 @@ export class OrderCommandsService {
             code,
             storeId: user.storeId,
             cashierId: user.id,
-            shiftId: await recordShiftActivity(tx, user.storeId, user.id),
+            channel: delivery ? 'delivery' : 'pos',
+            shippingFee: delivery?.fee ?? 0,
+            shiftId: delivery ? null : await recordShiftActivity(tx, user.storeId, user.id),
             customerId: customer?.id ?? null,
             status,
             subtotal: totals.subtotal,
@@ -90,7 +107,7 @@ export class OrderCommandsService {
             memberDiscount: totals.memberDiscount,
             voucherDiscount: totals.voucherDiscount,
             pointsDiscount: totals.pointsDiscount,
-            total: totals.total,
+            total,
             paidTotal: plan.paidTotal,
             changeAmount: plan.changeAmount,
             voucherCode: voucherApplied?.code ?? null,
@@ -148,6 +165,7 @@ export class OrderCommandsService {
           select: { id: true },
         });
 
+        if (delivery) await delivery.attach(tx, order.id);
         if (voucherApplied) {
           await this.vouchers.record(tx, {
             promotionId: voucherApplied.id,
@@ -168,8 +186,14 @@ export class OrderCommandsService {
           });
         }
         if (status === 'completed') await this.earn(tx, order.id, user.id, now);
-        await this.idempotency.save(tx, user.id, key, 'order.create', order.id);
-        return { orderId: order.id, code, total: totals.total, status, replayed: false as const };
+        await this.idempotency.save(
+          tx,
+          user.id,
+          key,
+          delivery ? 'delivery.create' : 'order.create',
+          order.id,
+        );
+        return { orderId: order.id, code, total, status, replayed: false as const };
       },
       { timeout: 15_000 },
     );
@@ -193,13 +217,25 @@ export class OrderCommandsService {
     dto: ConfirmPaymentDto,
     key: string | undefined,
     client: ClientInfo,
+    delivery = false,
   ) {
     if (!key) throw OrderErrors.idempotencyRequired();
     const outcome = await this.prisma.$transaction(async (tx) => {
-      if (await this.idempotency.claim(tx, user.id, key, 'order.confirm')) return null;
+      if (
+        await this.idempotency.claim(
+          tx,
+          user.id,
+          key,
+          delivery ? 'delivery.confirm' : 'order.confirm',
+        )
+      )
+        return null;
       const order = await lockOrder(tx, user, id);
+      if ((order.channel === 'delivery') !== delivery)
+        throw OrderErrors.invalidStatus(order.status);
       if (order.status !== 'pending') throw OrderErrors.invalidStatus(order.status);
       await touchOrderShift(tx, order.shiftId);
+      if (delivery) await finishDelivery(tx, id, user.storeId, 'completed');
       const pending = order.payments.filter((p) => p.status === 'pending');
       const target = dto.paymentId ? pending.find((p) => p.id === dto.paymentId) : pending[0];
       if (!target) throw OrderErrors.noPendingPayment();
@@ -215,10 +251,28 @@ export class OrderCommandsService {
       });
       const completed = pending.length === 1;
       if (completed) {
-        await tx.order.update({ where: { id }, data: { status: 'completed', completedAt: now } });
+        await tx.order.update({
+          where: { id },
+          data: {
+            status: 'completed',
+            completedAt: now,
+            ...(delivery
+              ? {
+                  paidTotal: order.total,
+                  shiftId: await recordShiftActivity(tx, user.storeId, user.id),
+                }
+              : {}),
+          },
+        });
         await this.earn(tx, id, user.id, now);
       }
-      await this.idempotency.save(tx, user.id, key, 'order.confirm', id);
+      await this.idempotency.save(
+        tx,
+        user.id,
+        key,
+        delivery ? 'delivery.confirm' : 'order.confirm',
+        id,
+      );
       return {
         code: order.code,
         paymentId: target.id,
@@ -242,12 +296,23 @@ export class OrderCommandsService {
     reason: string,
     key: string | undefined,
     client: ClientInfo,
+    delivery = false,
   ) {
     if (!key) throw OrderErrors.idempotencyRequired();
     const outcome = await this.prisma.$transaction(
       async (tx) => {
-        if (await this.idempotency.claim(tx, user.id, key, 'order.cancel')) return null;
+        if (
+          await this.idempotency.claim(
+            tx,
+            user.id,
+            key,
+            delivery ? 'delivery.cancel' : 'order.cancel',
+          )
+        )
+          return null;
         const order = await lockOrder(tx, user, id);
+        if ((order.channel === 'delivery') !== delivery)
+          throw OrderErrors.invalidStatus(order.status);
         const now = new Date();
         await touchOrderShift(tx, order.shiftId);
         const sameDay = vnDay(order.createdAt) === vnDay(now);
@@ -263,6 +328,7 @@ export class OrderCommandsService {
         ) {
           throw OrderErrors.cancelForbidden();
         }
+        if (delivery) await finishDelivery(tx, id, user.storeId, 'cancelled');
         for (const line of [...order.lines].sort((a, b) =>
           a.productId.localeCompare(b.productId),
         )) {
@@ -314,7 +380,13 @@ export class OrderCommandsService {
             pointsRevoked,
           },
         });
-        await this.idempotency.save(tx, user.id, key, 'order.cancel', id);
+        await this.idempotency.save(
+          tx,
+          user.id,
+          key,
+          delivery ? 'delivery.cancel' : 'order.cancel',
+          id,
+        );
         return { code: order.code, from: order.status, total: order.total, reason };
       },
       { timeout: 15_000 },

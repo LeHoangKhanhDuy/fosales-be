@@ -35,6 +35,7 @@ function totals(row: OrderListRow | OrderRow) {
   return {
     itemCount: row.lines.reduce((sum, line) => sum + line.quantity, 0),
     subtotal: row.subtotal,
+    shippingFee: row.shippingFee,
     productDiscount: row.productDiscount,
     orderDiscount: row.orderDiscount,
     memberDiscount: row.memberDiscount,
@@ -201,6 +202,7 @@ export function toReceipt(row: OrderRow, store: ReceiptStore, pointsBalance: num
     summary: {
       itemCount: order.totals.itemCount,
       subtotal: row.subtotal,
+      shippingFee: row.shippingFee,
       productDiscount: row.productDiscount,
       orderPromos: row.promotions
         .filter((p) => p.kind === 'order')

@@ -26,6 +26,7 @@ services:
         condition: service_healthy
     environment:
       NODE_ENV: production
+      GEOAPIFY_API_KEY: ${GEOAPIFY_API_KEY:-}
       PORT: 3000
       DATABASE_URL: postgresql://fosales:${DB_PASSWORD:?required}@db:5432/fosales?schema=public&connection_limit=5
       JWT_SECRET: ${JWT_SECRET:?Generate JWT_SECRET}

@@ -16,6 +16,6 @@ import { ReturnsService } from './returns.service';
   imports: [AuditModule, IdempotencyModule, StockModule, CustomersModule, PromotionsModule],
   controllers: [VoucherOptionsController, OrdersController, ReturnsController],
   providers: [OrdersService, OrderCommandsService, ReturnsService, PricingService],
-  exports: [OrdersService, PricingService],
+  exports: [OrderCommandsService, OrdersService, PricingService],
 })
 export class OrdersModule {}
