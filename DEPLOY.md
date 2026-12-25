@@ -206,3 +206,12 @@ Chuyển thư mục import qua kênh bảo mật. Kiểm tra lịch sử _prisma
 ## 9. Chạy local như cũ
 
 BE dùng docker-compose.yml mặc định, .env local và npm run start:dev. FE dùng npm run dev và proxy Vite đến localhost:3000. File Vercel hiện có được giữ nguyên. Cấu hình production trong hướng dẫn này dành cho FE và BE cùng VPS.
+
+## Giao hàng nội bộ
+
+1. Tạo khóa ứng dụng ở [Geoapify](https://myprojects.geoapify.com/). Đặt `GEOAPIFY_API_KEY` trong `.env.local` của BE khi chạy dev hoặc file môi trường của Compose trên VPS. Không đặt khóa trong Vite. Khởi động lại API sau khi thay khóa.
+2. Trước khi chạy bản mới, sao lưu PostgreSQL và áp dụng migration `20261230000000_internal_delivery` bằng quy trình migrate deploy bên trên. Migration bổ sung phí giao vào đơn bán và tạo bảng cho public cùng các schema công ty cũ. Với Compose, chạy `sh deploy/compose.sh run --rm api npm run prisma:deploy` bằng image mới rồi cập nhật dịch vụ API và FE.
+3. Cập nhật địa chỉ chi tiết của cửa hàng. Vào Bán hàng → Giao hàng nội bộ → Cài đặt phí giao, lưu giá theo km và số km miễn phí. Tại Đội ngũ tài xế thêm tài xế hoạt động. Admin và quản lý cấu hình trong phạm vi cửa hàng của phiên hiện tại. Thu ngân tạo và xử lý đơn.
+4. Tại Tạo đơn giao, nhập địa chỉ Việt Nam. Máy chủ gửi hai địa chỉ tới Geoapify để tìm tọa độ, lấy tuyến xe máy và bản đồ tĩnh. Một báo giá có thể dùng bốn lượt gọi dịch vụ ngoài. Chỉ bật khi đã kiểm tra hạn mức và chính sách xử lý dữ liệu. Đối chiếu hai địa chỉ trả về trên bản đồ trước khi giao. Liên kết Chỉ đường mở Google Maps, tuyến có thể khác. Không có khóa hoặc không thể tính tuyến thì chỉ lưu nháp.
+5. Trừ quãng đường miễn phí, lấy số km tròn còn lại nhân với đơn giá. Ví dụ đi 2,345 km với giá 5.000đ/km thì phí là 10.000đ nếu không miễn phí km đầu hoặc 5.000đ nếu miễn phí 1 km đầu. Báo giá có hiệu lực 15 phút. Đổi địa chỉ hoặc bảng giá cần tính lại. Chọn sản phẩm, tài xế, tiền mặt hoặc chuyển khoản. Lưu nháp chưa tạo hóa đơn. Tạo đơn trừ kho và ghi hóa đơn chờ thanh toán gồm cả phí giao.
+6. Mở Đơn giao hàng, chọn đơn rồi Bắt đầu giao. Khi thực nhận đủ tiền, chọn Đã giao và thu tiền. Hủy trước khi hoàn tất chỉ sau khi hàng đã về cửa hàng để hoàn kho. Thu ngân chịu giới hạn hủy của POS. Đơn hoàn tất dùng luồng trả hàng, trả toàn bộ hoàn cả phí giao theo tổng hóa đơn.

@@ -206,6 +206,9 @@ model Company {
 }
 
 model Store {
+  deliveries Delivery[]
+  drivers Driver[]
+  deliveryRate DeliveryRate?
   companyId String? @map("company_id") @db.Uuid
   company Company? @relation(fields: [companyId], references: [id], onDelete: Restrict)
   @@index([companyId])
@@ -880,6 +883,8 @@ enum OrderPaymentStatus {
 }
 
 model Order {
+  shippingFee Int @default(0) @map("shipping_fee")
+  delivery Delivery?
   shiftId String? @map("shift_id") @db.Uuid
   shift WorkShift? @relation(fields:[shiftId],references:[id])
   @@index([shiftId])
@@ -1054,4 +1059,44 @@ model SupplierProduct {
   @@id([supplierId, productId])
   @@index([productId])
   @@map("supplier_products")
+}
+
+model DeliveryRate {
+  storeId String @id @map("store_id") @db.Uuid
+  store Store @relation(fields:[storeId], references:[id], onDelete:NoAction,onUpdate:NoAction)
+  freeMeters Int @map("free_meters")
+  price Int
+  @@map("delivery_rates")
+}
+
+model Driver {
+  id String @id @default(uuid()) @db.Uuid
+  storeId String @map("store_id") @db.Uuid
+  store Store @relation(fields:[storeId], references:[id], onDelete:NoAction,onUpdate:NoAction)
+  name String
+  phone String
+  plate String
+  active Boolean @default(true)
+  deliveries Delivery[]
+  @@unique([storeId,phone])
+  @@map("drivers")
+}
+
+model Delivery {
+  id String @id @db.Uuid
+  storeId String @map("store_id") @db.Uuid
+  store Store @relation(fields:[storeId], references:[id], onDelete:NoAction,onUpdate:NoAction)
+  driverId String? @map("driver_id") @db.Uuid
+  driver Driver? @relation(fields:[driverId], references:[id],onDelete:NoAction,onUpdate:NoAction)
+  orderId String? @unique @map("order_id") @db.Uuid
+  order Order? @relation(fields:[orderId], references:[id],onDelete:NoAction,onUpdate:NoAction)
+  status String
+  payload Json
+  meters Int?
+  fee Int?
+  version Int @default(1)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+  @@index([storeId,createdAt])
+  @@map("deliveries")
 }
