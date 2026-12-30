@@ -1,3 +1,4 @@
+import { PaymentSettingsDto } from './dto/payment-settings.dto';
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type { AuthUser } from '../../common/auth-user';
@@ -47,6 +48,31 @@ export class StoresService {
     });
     if (!store) throw notFound();
     return store;
+  }
+
+  async payment(user: AuthUser, storeId = user.storeId) {
+    if (storeId !== user.storeId && (user.role !== 'admin' || !user.companyId)) throw Errors.forbidden();
+    const store = await this.prisma.store.findUnique({
+      where: { id: storeId, companyId: user.companyId ?? null },
+      select: { name: true, paymentSettings: true },
+    });
+    if (!store) throw notFound();
+    return store;
+  }
+
+  async savePayment(user: AuthUser, dto: PaymentSettingsDto, client: ClientInfo, storeId = user.storeId) {
+    if (user.role !== 'admin') throw Errors.forbidden();
+    await this.payment(user, storeId);
+    const data = { ...dto, holder: dto.holder.trim() };
+    await this.prisma.paymentSettings.upsert({
+      where: { storeId },
+      create: { ...data, storeId },
+      update: data,
+    });
+    await this.audit.log('STORE_UPDATED', client, {
+      userId: user.id, meta: { storeId, fields: ['paymentSettings'] },
+    });
+    return this.payment(user, storeId);
   }
 
   async updateCurrent(user: AuthUser, dto: UpdateStoreDto, client: ClientInfo) {

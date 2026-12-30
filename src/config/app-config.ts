@@ -3,6 +3,7 @@ import { Env, envSchema } from './env.schema';
 
 export class AppConfig {
   readonly nodeEnv: Env['NODE_ENV'];
+  readonly vietQr: { url: string; ttl: number; timeout: number };
   readonly port: number;
   readonly jwtSecret: string;
   readonly cookieDomain: string | undefined;
@@ -29,6 +30,11 @@ export class AppConfig {
 
   constructor(env: Env) {
     this.nodeEnv = env.NODE_ENV;
+    this.vietQr = {
+      url: env.VIETQR_BANKS_URL,
+      ttl: env.VIETQR_CACHE_TTL,
+      timeout: env.VIETQR_TIMEOUT,
+    };
     this.port = env.PORT;
     this.jwtSecret = env.JWT_SECRET;
     this.cookieDomain = env.COOKIE_DOMAIN;

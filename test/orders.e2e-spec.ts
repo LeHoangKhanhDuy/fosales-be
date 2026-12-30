@@ -317,10 +317,28 @@ describe('Thanh toán', () => {
     });
     expect(await pointsOf(customerId)).toBe(points);
 
+    const qrPath = '/payments/orders/' + res.body.id + '/qr';
+    expect((await outsider.call('get', qrPath)).status).toBe(404);
+    const recipient = { bin: '970436', account: '001234567', holder: 'QA' };
+    await data.prisma.paymentSettings.create({
+      data: { storeId: await data.store(), ...recipient, greeting: '', background: '' },
+    });
+    const qr = await cashier.call('get', qrPath);
+    expect(qr.status).toBe(200);
+    expect(qr.body).toMatchObject({
+      amount: priced.body.totals.due,
+      paymentId: res.body.payments[0].id,
+      recipient,
+    });
+    expect(qr.body.payload).toContain(res.body.code);
+    expect(qr.body.payload).toContain(recipient.account);
+    expect(qr.body.payload).toContain(String(priced.body.totals.due));
+
     const confirmed = await act(cashier, `/orders/${res.body.id}/confirm-payment`, {
       reference: 'FT999',
     });
     expect(confirmed.status).toBe(200);
+    expect((await cashier.call('get', qrPath)).status).toBe(409);
     expect(confirmed.body).toMatchObject({
       status: 'completed',
       pointsEarned: priced.body.pointsToEarn,

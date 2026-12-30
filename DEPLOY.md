@@ -215,3 +215,11 @@ BE dùng docker-compose.yml mặc định, .env local và npm run start:dev. FE 
 4. Tại Tạo đơn giao, nhập địa chỉ Việt Nam. Máy chủ gửi hai địa chỉ tới Geoapify để tìm tọa độ, lấy tuyến xe máy và bản đồ tĩnh. Một báo giá có thể dùng bốn lượt gọi dịch vụ ngoài. Chỉ bật khi đã kiểm tra hạn mức và chính sách xử lý dữ liệu. Đối chiếu hai địa chỉ trả về trên bản đồ trước khi giao. Liên kết Chỉ đường mở Google Maps, tuyến có thể khác. Không có khóa hoặc không thể tính tuyến thì chỉ lưu nháp.
 5. Trừ quãng đường miễn phí, lấy số km tròn còn lại nhân với đơn giá. Ví dụ đi 2,345 km với giá 5.000đ/km thì phí là 10.000đ nếu không miễn phí km đầu hoặc 5.000đ nếu miễn phí 1 km đầu. Báo giá có hiệu lực 15 phút. Đổi địa chỉ hoặc bảng giá cần tính lại. Chọn sản phẩm, tài xế, tiền mặt hoặc chuyển khoản. Lưu nháp chưa tạo hóa đơn. Tạo đơn trừ kho và ghi hóa đơn chờ thanh toán gồm cả phí giao.
 6. Mở Đơn giao hàng, chọn đơn rồi Bắt đầu giao. Khi thực nhận đủ tiền, chọn Đã giao và thu tiền. Hủy trước khi hoàn tất chỉ sau khi hàng đã về cửa hàng để hoàn kho. Thu ngân chịu giới hạn hủy của POS. Đơn hoàn tất dùng luồng trả hàng, trả toàn bộ hoàn cả phí giao theo tổng hóa đơn.
+
+### Thanh toán VietQR
+
+BE đọc VIETQR_BANKS_URL (HTTPS), VIETQR_CACHE_TTL (giây, mặc định 86400) và VIETQR_TIMEOUT (mili giây, mặc định 10000). Khi dùng Compose, đặt các giá trị ghi đè trong .env.production và tạo lại container api. Triển khai BE trước FE.
+
+GET /api/payments/banks dùng bộ nhớ từng tiến trình, gộp các yêu cầu đồng thời. Khi VietQR lỗi, BE trả danh sách gần nhất và thử lại sau tối đa 60 giây khi có yêu cầu mới. Nếu chưa có dữ liệu, BE trả 503.
+
+GET /api/payments/orders/{id}/qr tạo nội dung VietQR tại BE cho khoản chờ của đơn POS thuộc cửa hàng đăng nhập. Cần áp dụng migration 20261231000000_store_payment và cấu hình tài khoản nhận tiền. Việc tạo QR độc lập với API danh sách ngân hàng và không xác nhận tiền đã vào tài khoản.

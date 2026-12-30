@@ -196,6 +196,34 @@ async function main() {
       await request('units', s, { name: 'Test' + i });
     }
     const [a, b] = clients;
+    const paymentPath = 'stores/current/payment';
+    const settings = { bin: '970436', account: '123456789', holder: 'QA', greeting: '', background: '' };
+    await request(paymentPath, a.s, { ...settings, bin: 'bad' }, 400, 'PATCH');
+    await request(paymentPath, a.s, settings, 200, 'PATCH');
+    assert.equal((await request(paymentPath, a.s)).paymentSettings.account, settings.account);
+    assert.equal((await request(paymentPath, b.s)).paymentSettings, null);
+    await request(paymentPath + '?storeId=' + a.store.id, b.s, settings, 404, 'PATCH');
+    const tenantUrl = new URL(process.env.DATABASE_URL);
+    tenantUrl.searchParams.set('schema', 'tenant_' + a.id.replaceAll('-', ''));
+    const companyDb = new PrismaClient({ datasourceUrl: tenantUrl.href });
+    try {
+      const order = await companyDb.order.create({
+        data: {
+          code: 'HD261230-0001', storeId: a.store.id, cashierId: (await request('auth/me', a.s)).id,
+          status: 'pending', subtotal: 6000, total: 6000, paidTotal: 0, changeAmount: 0,
+          productDiscount: 0, orderDiscount: 0, memberDiscount: 0, voucherDiscount: 0, pointsDiscount: 0,
+          payments: { create: { method: 'transfer', amount: 6000, status: 'pending' } },
+        },
+      });
+      const qrPath = 'payments/orders/' + order.id + '/qr';
+      const qr = await request(qrPath, a.s);
+      assert.equal(qr.recipient.account, settings.account);
+      assert.equal(qr.amount, 6000);
+      assert.ok(qr.payload.includes(order.code));
+      await request(qrPath, b.s, null, 404);
+    } finally {
+      await companyDb.$disconnect();
+    }
     {
       const category = await request('categories', a.s, { name: 'Drinks' });
       const unit = await request('units', a.s, { name: 'Bottle' });

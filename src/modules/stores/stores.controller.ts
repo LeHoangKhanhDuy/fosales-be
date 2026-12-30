@@ -1,4 +1,5 @@
-import { Body, Controller, Get, Patch } from '@nestjs/common';
+import { PaymentSettingsDto, PaymentScopeDto } from './dto/payment-settings.dto';
+import { Body, Controller, Get, Patch, Query } from '@nestjs/common';
 import { ApiCookieAuth, ApiOkResponse, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import type { AuthUser } from '../../common/auth-user';
 import { ACCESS_COOKIE } from '../../common/constants';
@@ -23,6 +24,22 @@ export class StoresController {
   @ApiErrors(401)
   current(@CurrentUser() user: AuthUser) {
     return this.stores.current(user);
+  }
+
+  @Get('current/payment')
+  payment(@CurrentUser() user: AuthUser, @Query() scope: PaymentScopeDto) {
+    return this.stores.payment(user, scope.storeId);
+  }
+
+  @Patch('current/payment')
+  @Roles('admin')
+  savePayment(
+    @CurrentUser() user: AuthUser,
+    @Query() scope: PaymentScopeDto,
+    @Body() dto: PaymentSettingsDto,
+    @Client() client: ClientInfo,
+  ) {
+    return this.stores.savePayment(user, dto, client, scope.storeId);
   }
 
   @Patch('current')

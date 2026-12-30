@@ -26,6 +26,9 @@ services:
         condition: service_healthy
     environment:
       NODE_ENV: production
+      VIETQR_BANKS_URL: ${VIETQR_BANKS_URL:-https://api.vietqr.io/v2/banks}
+      VIETQR_CACHE_TTL: ${VIETQR_CACHE_TTL:-86400}
+      VIETQR_TIMEOUT: ${VIETQR_TIMEOUT:-10000}
       GEOAPIFY_API_KEY: ${GEOAPIFY_API_KEY:-}
       PORT: 3000
       DATABASE_URL: postgresql://fosales:${DB_PASSWORD:?required}@db:5432/fosales?schema=public&connection_limit=5
