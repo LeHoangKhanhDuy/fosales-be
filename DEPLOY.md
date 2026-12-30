@@ -214,7 +214,7 @@ BE dùng docker-compose.yml mặc định, .env local và npm run start:dev. FE 
 3. Cập nhật địa chỉ chi tiết của cửa hàng. Vào Bán hàng → Giao hàng nội bộ → Cài đặt phí giao, lưu giá theo km và số km miễn phí. Tại Đội ngũ tài xế thêm tài xế hoạt động. Admin và quản lý cấu hình trong phạm vi cửa hàng của phiên hiện tại. Thu ngân tạo và xử lý đơn.
 4. Tại Tạo đơn giao, nhập địa chỉ Việt Nam. Máy chủ gửi hai địa chỉ tới Geoapify để tìm tọa độ, lấy tuyến xe máy và bản đồ tĩnh. Một báo giá có thể dùng bốn lượt gọi dịch vụ ngoài. Chỉ bật khi đã kiểm tra hạn mức và chính sách xử lý dữ liệu. Đối chiếu hai địa chỉ trả về trên bản đồ trước khi giao. Liên kết Chỉ đường mở Google Maps, tuyến có thể khác. Không có khóa hoặc không thể tính tuyến thì chỉ lưu nháp.
 5. Trừ quãng đường miễn phí, lấy số km tròn còn lại nhân với đơn giá. Ví dụ đi 2,345 km với giá 5.000đ/km thì phí là 10.000đ nếu không miễn phí km đầu hoặc 5.000đ nếu miễn phí 1 km đầu. Báo giá có hiệu lực 15 phút. Đổi địa chỉ hoặc bảng giá cần tính lại. Chọn sản phẩm, tài xế, tiền mặt hoặc chuyển khoản. Lưu nháp chưa tạo hóa đơn. Tạo đơn trừ kho và ghi hóa đơn chờ thanh toán gồm cả phí giao.
-6. Mở Đơn giao hàng, chọn đơn rồi Bắt đầu giao. Khi thực nhận đủ tiền, chọn Đã giao và thu tiền. Hủy trước khi hoàn tất chỉ sau khi hàng đã về cửa hàng để hoàn kho. Thu ngân chịu giới hạn hủy của POS. Đơn hoàn tất dùng luồng trả hàng, trả toàn bộ hoàn cả phí giao theo tổng hóa đơn.
+6. Mở Đơn giao hàng, chọn đơn rồi Bắt đầu giao. Với COD, chọn Đã giao và thu tiền khi nhận đủ. Với chuyển khoản, chọn Hoàn tất giao hàng sau khi SePay xác nhận. Hủy trước khi hoàn tất chỉ sau khi hàng đã về cửa hàng để hoàn kho. Thu ngân chịu giới hạn hủy của POS. Đơn hoàn tất dùng luồng trả hàng, trả toàn bộ hoàn cả phí giao theo tổng hóa đơn.
 
 ### Thanh toán VietQR
 
@@ -222,4 +222,32 @@ BE đọc VIETQR_BANKS_URL (HTTPS), VIETQR_CACHE_TTL (giây, mặc định 86400
 
 GET /api/payments/banks dùng bộ nhớ từng tiến trình, gộp các yêu cầu đồng thời. Khi VietQR lỗi, BE trả danh sách gần nhất và thử lại sau tối đa 60 giây khi có yêu cầu mới. Nếu chưa có dữ liệu, BE trả 503.
 
-GET /api/payments/orders/{id}/qr tạo nội dung VietQR tại BE cho khoản chờ của đơn POS thuộc cửa hàng đăng nhập. Cần áp dụng migration 20261231000000_store_payment và cấu hình tài khoản nhận tiền. Việc tạo QR độc lập với API danh sách ngân hàng và không xác nhận tiền đã vào tài khoản.
+### Nhận tiền tự động qua SePay Free
+
+1. Dừng tạo đơn QR trong lúc nâng cấp. Đối soát các đơn QR cũ trước khi chuyển phiên bản. Chỉ đơn mới có mã FS. Hệ thống không tự ghép giao dịch cũ theo mã hóa đơn hoặc số tiền.
+2. Chạy `npm run prisma:deploy` trên DB đích bằng quy trình migration ở trên. Cần cả `20261231000000_store_payment` và `20270101000000_sepay`. Build lại BE và FE. Không chạy seed production.
+3. Trong **Cửa hàng và nhân viên**, mở cấu hình thanh toán của cửa hàng. Sao chép ID cửa hàng (UUID), chọn ngân hàng và lưu tài khoản nhận. Danh sách lấy từ VietQR và lọc theo [gói Free của SePay](https://sepay.vn/bang-gia.html). Kiểm tra điều kiện liên kết tài khoản, hạn mức và phí vượt gói trước khi thử.
+4. Liên kết đúng tài khoản trên SePay. Tại [Cấu hình mã thanh toán](https://developer.sepay.vn/vi/sepay-webhooks/cau-hinh-ma-thanh-toan), đặt tiền tố **FS**, hậu tố **Số và chữ**, tối thiểu và tối đa đều **16**. Mã nằm trong nội dung VietQR, ví điện tử cần hỗ trợ chuyển khoản VietQR và giữ nguyên nội dung.
+5. Tạo một webhook cho mỗi cửa hàng. Chọn đúng tài khoản, tiền vào, POST JSON, [HMAC-SHA256](https://developer.sepay.vn/vi/sepay-webhooks/xac-thuc). Dùng URL `https://fosales-api.fotech.solutions/api/payments/sepay/<UUID_CUA_HANG>`. Khi chạy local cần URL HTTPS công khai chuyển tiếp đến BE local. Không dùng localhost làm đích trên SePay. Giữ nguyên body và hai header `X-SePay-Signature`, `X-SePay-Timestamp` khi qua proxy. Đồng bộ giờ máy chủ.
+6. Thêm biến sau vào `.env.local` của BE khi phát triển, hoặc `.env.production` khi dùng Compose. Với Node chạy trực tiếp, cấu hình biến môi trường của tiến trình BE. Thay các giá trị trong dấu <> trước khi chạy. Khóa bí mật HMAC phải khớp với SePay, dài ít nhất 32 ký tự và riêng cho từng webhook. Không đưa khóa vào FE hoặc Git.
+
+```dotenv
+SEPAY_STORES='{"<UUID_CUA_HANG>":{"bin":"970436","account":"<SO_TAI_KHOAN>","gateway":"Vietcombank","secret":"<KHOA_HMAC>"}}'
+```
+
+Thêm các UUID khác làm khóa trong cùng đối tượng JSON. `gateway` theo trường cùng tên trên webhook. Dùng chuỗi cho số tài khoản để giữ số 0 đầu. Nếu SePay gửi riêng tài khoản chính và VA, thêm `primaryAccount` bằng `accountNumber` và đặt `account` bằng `subAccount` (VA nhận tiền). Chỉ dùng số tài khoản VietQR 4–19 chữ số. Cấu hình trống `{}` tắt tạo đơn QR. Khởi động lại BE hoặc tạo lại container api. Trạng thái trên giao diện cho biết cấu hình khớp, chưa xác minh được kết nối ngân hàng.
+
+**Kiểm tra sau khi cấu hình**
+
+- Gửi thử webhook. BE trả HTTP 201 với `{"success":true}` cho thông báo hợp lệ. ID 0 không ghi nhận tiền. Phản hồi 201 chỉ xác nhận tiếp nhận. Chữ ký sai hoặc lệch giờ hơn 5 phút trả 401.
+- Tạo đơn mới, quét QR rồi chuyển đúng số tiền và nội dung. Màn hình POS đọc trạng thái BE mỗi 5 giây. **Kiểm tra giao dịch** đọc ngay kết quả webhook đã lưu. Nếu webhook lỗi, kiểm tra nhật ký SePay và gửi lại từ SePay. Không yêu cầu khách chuyển lại khi đã trừ tiền.
+- Gửi lại cùng giao dịch để kiểm tra chỉ một lần cộng điểm. Đơn giao hàng chuyển khoản cần thêm bước hoàn tất giao hàng. Đơn COD giữ quy trình thu tiền khi giao.
+- Sai số tiền, mã không khớp, đơn hủy hoặc chuyển lần hai cần đối soát. Không tự gộp giao dịch, hoàn tiền hoặc chuyển sang đơn khác. Trước khi đổi tài khoản nhận, đối soát các đơn còn chờ. Giữ lịch sử `public.sepay_events` và `public.sepay_intents` khi sao lưu và khôi phục DB.
+- Có thể tra cứu nội bộ bằng câu lệnh chỉ đọc dưới đây sau khi thay UUID thật. Không chia sẻ thông tin giao dịch với bên ngoài.
+
+```sql
+SELECT created_at, event_id, code, amount, status, reference
+FROM public.sepay_events
+WHERE store_id = '<UUID_CUA_HANG>'::uuid AND status <> 'settled'
+ORDER BY created_at DESC LIMIT 50;
+```

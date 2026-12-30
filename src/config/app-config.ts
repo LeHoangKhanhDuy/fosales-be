@@ -1,8 +1,10 @@
+import { parseSepayStores } from './sepay';
 import { config as loadDotenv } from 'dotenv';
 import { Env, envSchema } from './env.schema';
 
 export class AppConfig {
   readonly nodeEnv: Env['NODE_ENV'];
+  readonly sepayStores = parseSepayStores(process.env.SEPAY_STORES);
   readonly vietQr: { url: string; ttl: number; timeout: number };
   readonly port: number;
   readonly jwtSecret: string;

@@ -1,3 +1,4 @@
+import { freeBins } from '../../config/sepay';
 import { Injectable } from '@nestjs/common';
 import { z } from 'zod';
 import { AppException } from '../../common/app-exception';
@@ -53,6 +54,7 @@ export class BanksService {
       const { data } = bankResponse.parse(await response.json());
       const banks = new Map<string, Bank>();
       for (const bank of data) {
+        if (!freeBins.has(bank.bin)) continue;
         const keywords = [bank.shortName, bank.code, bank.name, bank.bin].join(' ');
         const existing = banks.get(bank.bin);
         if (existing) {
@@ -65,6 +67,7 @@ export class BanksService {
           banks.set(bank.bin, { bin: bank.bin, label: bank.shortName, logo, keywords });
         }
       }
+      if (!banks.size) throw new Error('No supported banks');
       this.cached = [...banks.values()].sort((a, b) => a.label.localeCompare(b.label, 'vi'));
       this.refreshAt = Date.now() + ttl * 1000;
       return this.cached;

@@ -1,3 +1,5 @@
+import { AppConfig } from '../../config/app-config';
+import { matchesStore, freeBins } from '../../config/sepay';
 import { PaymentSettingsDto } from './dto/payment-settings.dto';
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
@@ -30,6 +32,7 @@ const notFound = () => new AppException(404, 'STORE_NOT_FOUND', 'Không tìm th�
 export class StoresService {
   constructor(
     private readonly prisma: PrismaService,
+    private readonly config: AppConfig,
     private readonly audit: AuditService,
   ) {}
 
@@ -51,18 +54,30 @@ export class StoresService {
   }
 
   async payment(user: AuthUser, storeId = user.storeId) {
-    if (storeId !== user.storeId && (user.role !== 'admin' || !user.companyId)) throw Errors.forbidden();
+    if (storeId !== user.storeId && (user.role !== 'admin' || !user.companyId))
+      throw Errors.forbidden();
     const store = await this.prisma.store.findUnique({
       where: { id: storeId, companyId: user.companyId ?? null },
       select: { name: true, paymentSettings: true },
     });
     if (!store) throw notFound();
-    return store;
+    return {
+      ...store,
+      storeId,
+      sepayReady: matchesStore(this.config.sepayStores[storeId], store.paymentSettings),
+    };
   }
 
-  async savePayment(user: AuthUser, dto: PaymentSettingsDto, client: ClientInfo, storeId = user.storeId) {
+  async savePayment(
+    user: AuthUser,
+    dto: PaymentSettingsDto,
+    client: ClientInfo,
+    storeId = user.storeId,
+  ) {
     if (user.role !== 'admin') throw Errors.forbidden();
     await this.payment(user, storeId);
+    if (!freeBins.has(dto.bin))
+      throw new AppException(400, 'BANK_UNSUPPORTED', 'Ngân hàng ngoài gói SePay Free');
     const data = { ...dto, holder: dto.holder.trim() };
     await this.prisma.paymentSettings.upsert({
       where: { storeId },
@@ -70,7 +85,8 @@ export class StoresService {
       update: data,
     });
     await this.audit.log('STORE_UPDATED', client, {
-      userId: user.id, meta: { storeId, fields: ['paymentSettings'] },
+      userId: user.id,
+      meta: { storeId, fields: ['paymentSettings'] },
     });
     return this.payment(user, storeId);
   }
@@ -81,16 +97,18 @@ export class StoresService {
     if (user.role === 'manager' && Object.keys(data).some((field) => field !== 'code')) {
       throw Errors.forbidden();
     }
-    const store = await this.prisma.store.update({
-      where: { id: user.storeId },
-      data,
-      select: STORE_SELECT,
-    }).catch((error: unknown) => {
-      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
-        throw new AppException(409, 'STORE_CODE_EXISTS', 'Mã cửa hàng đã được sử dụng');
-      }
-      throw error;
-    });
+    const store = await this.prisma.store
+      .update({
+        where: { id: user.storeId },
+        data,
+        select: STORE_SELECT,
+      })
+      .catch((error: unknown) => {
+        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+          throw new AppException(409, 'STORE_CODE_EXISTS', 'Mã cửa hàng đã được sử dụng');
+        }
+        throw error;
+      });
     await this.audit.log('STORE_UPDATED', client, {
       userId: user.id,
       meta: { storeId: store.id, fields: Object.keys(data) },

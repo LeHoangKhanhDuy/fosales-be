@@ -1,3 +1,4 @@
+import { loadConfig } from '../src/config/app-config';
 import type { PrismaClient } from '@prisma/client';
 import { vnDateCode } from '../src/common/daily-code';
 import type { PrismaService } from '../src/prisma/prisma.service';
@@ -14,7 +15,7 @@ import { VoucherRateLimit } from '../src/modules/promotions/voucher-rate-limit';
 import { VoucherService } from '../src/modules/promotions/voucher.service';
 import { StockLedger } from '../src/modules/stock/stock-ledger.service';
 
-type Pay = 'cash' | 'transfer' | 'card' | 'mixed' | 'ewallet' | 'pending';
+type Pay = 'cash' | 'card' | 'mixed';
 
 interface SeedOrder {
   daysAgo: number;
@@ -46,7 +47,7 @@ const ORDERS: SeedOrder[] = [
       ['SP0015', 3],
     ],
     phone: '0987654321',
-    pay: 'transfer',
+    pay: 'cash',
   },
   {
     daysAgo: 11,
@@ -77,7 +78,7 @@ const ORDERS: SeedOrder[] = [
       ['SP0017', 3],
       ['SP0009', 1],
     ],
-    pay: 'ewallet',
+    pay: 'cash',
   },
   {
     daysAgo: 7,
@@ -98,7 +99,7 @@ const ORDERS: SeedOrder[] = [
     ],
     phone: '0978123456',
     voucher: 'GIAM20K',
-    pay: 'transfer',
+    pay: 'cash',
   },
   {
     daysAgo: 5,
@@ -159,7 +160,7 @@ const ORDERS: SeedOrder[] = [
       ['SP0002', 6],
     ],
     phone: '0912345678',
-    pay: 'transfer',
+    pay: 'cash',
   },
   {
     daysAgo: 0,
@@ -178,9 +179,9 @@ const ORDERS: SeedOrder[] = [
       ['SP0016', 1],
     ],
     phone: '0868987654',
-    pay: 'pending',
+    pay: 'cash',
   },
-  { daysAgo: 0, hour: 10, items: [['SP0019', 2]], pay: 'pending', then: 'cancel' },
+  { daysAgo: 0, hour: 10, items: [['SP0019', 2]], pay: 'cash', then: 'cancel' },
 ];
 
 const CLIENT = { ip: '127.0.0.1', userAgent: 'seed' };
@@ -198,15 +199,10 @@ function payments(pay: Pay, due: number): PaymentDto[] {
   if (pay === 'cash')
     return [{ method: 'cash', tendered: roundUp(due, due > 200_000 ? 100_000 : 50_000) }];
   if (pay === 'card') return [{ method: 'card', amount: due, reference: '4821' }];
-  if (pay === 'ewallet')
-    return [{ method: 'ewallet', amount: due, reference: 'MOMO-SEED', confirmed: true }];
-  if (pay === 'transfer')
-    return [{ method: 'transfer', amount: due, reference: 'FT-SEED', confirmed: true }];
-  if (pay === 'pending') return [{ method: 'transfer', amount: due, reference: null }];
-  const transfer = Math.floor(due / 2 / 1000) * 1000;
+  const card = Math.floor(due / 2);
   return [
-    { method: 'cash', tendered: roundUp(due - transfer, 10_000) },
-    { method: 'transfer', amount: transfer, reference: 'FT-SEED', confirmed: true },
+    { method: 'cash', tendered: roundUp(due - card, 10000) },
+    { method: 'card', amount: card },
   ];
 }
 
@@ -259,6 +255,7 @@ export async function seedOrders(
   const orders = new OrdersService(db);
   const pricing = new PricingService(db, membership, vouchers);
   const commands = new OrderCommandsService(
+    loadConfig(),
     db,
     pricing,
     orders,
@@ -321,9 +318,9 @@ export async function seedOrders(
     const at = vnAt(seed.daysAgo, seed.hour, 10 + index);
     if (seed.then === 'cancel') {
       await commands.cancel(
-        cashier,
+        manager,
         order.id,
-        'Khách không chuyển khoản',
+        'Khách đổi ý',
         `seed:cancel:${run}:${index}`,
         CLIENT,
       );

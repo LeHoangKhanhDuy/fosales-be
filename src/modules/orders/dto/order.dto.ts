@@ -96,11 +96,6 @@ export class PaymentDto {
   @IsString()
   @MaxLength(60, { message: 'Mã giao dịch tối đa 60 ký tự' })
   reference?: string | null;
-
-  @ApiPropertyOptional({ description: 'transfer/ewallet: thu ngân đã thấy tiền' })
-  @IsOptional()
-  @IsBoolean()
-  confirmed?: boolean;
 }
 
 export class CreateOrderDto extends QuoteDto {
@@ -122,20 +117,6 @@ export class CreateOrderDto extends QuoteDto {
   @IsInt({ message: 'Tổng tiền không hợp lệ' })
   @Min(0)
   expectedTotal!: number;
-}
-
-export class ConfirmPaymentDto {
-  @ApiPropertyOptional({ format: 'uuid', description: 'Bỏ trống → khoản đang chờ đầu tiên' })
-  @IsOptional()
-  @IsUUID('all', { message: 'Khoản thanh toán không hợp lệ' })
-  paymentId?: string;
-
-  @ApiPropertyOptional({ example: 'FT26330123456' })
-  @IsOptional()
-  @NullableText()
-  @IsString()
-  @MaxLength(60, { message: 'Mã giao dịch tối đa 60 ký tự' })
-  reference?: string | null;
 }
 
 export class ReasonDto {

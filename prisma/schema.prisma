@@ -1112,3 +1112,28 @@ model PaymentSettings {
   background String
   @@map("payment_settings")
 }
+
+model SepayIntent {
+  code String @id
+  paymentId String @unique @map("payment_id") @db.Uuid
+  orderId String @unique @map("order_id") @db.Uuid
+  storeId String @map("store_id") @db.Uuid
+  bin String
+  account String
+  amount Int
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  @@map("sepay_intents")
+}
+
+model SepayEvent {
+  eventId BigInt @id @map("event_id")
+  storeId String @map("store_id") @db.Uuid
+  code String?
+  amount BigInt
+  reference String?
+  status String
+  settledPayment String? @unique @map("settled_payment") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  @@index([storeId,code])
+  @@map("sepay_events")
+}

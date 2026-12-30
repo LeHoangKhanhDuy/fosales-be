@@ -22,10 +22,14 @@ it('shares concurrent requests, refreshes after 24h and retries after an outage'
   } as AppConfig);
   const fetcher = jest.spyOn(global, 'fetch').mockRejectedValue(new Error('offline'));
   await expect(service.list()).rejects.toMatchObject({ body: { statusCode: 503 } });
-  const data = [{ bin: '970436', shortName: 'VCB', name: 'Vietcombank', code: 'VCB' }];
+  const data = [
+    { bin: '999999', shortName: 'OTHER', name: 'Other', code: 'OTH' },
+    { bin: '970436', shortName: 'VCB', name: 'Vietcombank', code: 'VCB' },
+  ];
   fetcher.mockResolvedValueOnce(Response.json({ code: '00', data }));
   const [a, b] = await Promise.all([service.list(), service.list()]);
   expect(a).toBe(b);
+  expect(a.map((bank) => bank.bin)).toEqual(['970436']);
   jest.advanceTimersByTime(86399999);
   expect(await service.list()).toBe(a);
   expect(fetcher).toHaveBeenCalledTimes(2);

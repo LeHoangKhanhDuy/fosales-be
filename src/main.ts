@@ -10,6 +10,7 @@ import { loadConfig } from './config/app-config';
 async function bootstrap() {
   const config = loadConfig();
   const app = await NestFactory.create<NestFastifyApplication>(AppModule, createAdapter(config), {
+    rawBody: true,
     bufferLogs: true,
   });
   const logger = app.get(Logger);

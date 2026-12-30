@@ -188,7 +188,7 @@ export class DeliveryService {
         true,
       );
     if (status === 'completed' && row.orderId)
-      return this.commands.confirmPayment(user, row.orderId, {}, 'paid:' + id, client, true);
+      return this.commands.completeDelivery(user, row.orderId, 'paid:' + id, client);
     const from = status === 'delivering' ? 'assigned' : 'draft';
     if (status === 'completed' || row.status !== from) throw changed();
     const result = await this.db.delivery.updateMany({

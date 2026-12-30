@@ -29,7 +29,7 @@ async function main() {
     app = await require('@nestjs/core').NestFactory.create(
       require('../dist/app.module').AppModule,
       setup.createAdapter(config),
-      { logger: ['error'], abortOnError: false },
+      { rawBody:true, logger: ['error'], abortOnError: false },
     );
     await setup.configureApp(app, config);
     await app.init();
@@ -215,11 +215,20 @@ async function main() {
           payments: { create: { method: 'transfer', amount: 6000, status: 'pending' } },
         },
       });
-      const qrPath = 'payments/orders/' + order.id + '/qr';
+      config.sepayStores[a.store.id]={...settings,secret:require('node:crypto').randomUUID(),gateway:'Vietcombank'};
+ const payment=await companyDb.orderPayment.findFirstOrThrow({where:{orderId:order.id}});
+ await require('../dist/modules/payments/sepay-intent').createIntent(companyDb,a.store.id,config.sepayStores[a.store.id],order.id,payment);
+ const qrPath = 'payments/orders/' + order.id + '/qr';
       const qr = await request(qrPath, a.s);
       assert.equal(qr.recipient.account, settings.account);
       assert.equal(qr.amount, 6000);
-      assert.ok(qr.payload.includes(order.code));
+      assert.match(qr.paymentCode,/^FS[0-9A-F]{16}$/);
+ assert.ok(qr.payload.includes(qr.paymentCode));
+ const timestamp=String(Math.floor(Date.now()/1000));
+ const payload=JSON.stringify({id:123456,gateway:'Vietcombank',accountNumber:settings.account,transferType:'in',transferAmount:6000,content:qr.paymentCode,transactionDate:new Date(Date.now()+7*3600000).toISOString().slice(0,19).replace('T',' ')});
+ const signature='sha256='+require('node:crypto').createHmac('sha256',config.sepayStores[a.store.id].secret).update(timestamp+'.'+payload).digest('hex');
+ const hook=await app.inject({method:'POST',url:'/api/payments/sepay/'+a.store.id,payload,headers:{'content-type':'application/json','x-sepay-signature':signature,'x-sepay-timestamp':timestamp}});
+ assert.equal(hook.statusCode,201); assert.equal((await companyDb.order.findUnique({where:{id:order.id}})).status,'completed');
       await request(qrPath, b.s, null, 404);
     } finally {
       await companyDb.$disconnect();

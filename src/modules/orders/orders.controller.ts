@@ -16,7 +16,6 @@ import type { ClientInfo } from '../../common/http/client-info';
 import { parseIdempotencyKey } from '../idempotency/idempotency.service';
 import { LookupQueryDto, OrderListQueryDto, RangeDto } from './dto/order-query.dto';
 import {
-  ConfirmPaymentDto,
   CreateOrderDto,
   CreateReturnDto,
   QuoteDto,
@@ -122,20 +121,6 @@ export class OrdersController {
   @ApiErrors(404)
   print(@CurrentUser() user: AuthUser, @orderId() id: string, @Client() client: ClientInfo) {
     return this.commands.print(user, id, client);
-  }
-
-  @Post(':id/confirm-payment')
-  @HttpCode(200)
-  @IdempotencyHeader()
-  @ApiErrors(404, 409)
-  confirmPayment(
-    @CurrentUser() user: AuthUser,
-    @orderId() id: string,
-    @Body() dto: ConfirmPaymentDto,
-    @Headers('idempotency-key') key: string | undefined,
-    @Client() client: ClientInfo,
-  ) {
-    return this.commands.confirmPayment(user, id, dto, parseIdempotencyKey(key), client);
   }
 
   @Post(':id/cancel')

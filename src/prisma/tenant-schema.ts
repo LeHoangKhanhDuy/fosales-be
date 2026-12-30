@@ -20,7 +20,7 @@ export async function provision(tx: Prisma.TransactionClient, id: string) {
       CREATE VIEW ${schema}.stores AS SELECT * FROM public.stores WHERE company_id='${id}'::uuid WITH CHECK OPTION;
       CREATE VIEW ${schema}.users AS SELECT * FROM public.users WHERE store_id IN (SELECT id FROM ${schema}.stores) WITH CHECK OPTION;
       FOR r IN SELECT tablename FROM pg_tables WHERE schemaname='public'
-        AND tablename NOT IN ('_prisma_migrations','companies','service_plans','stores','users','sessions','password_reset_otps') LOOP
+        AND tablename NOT IN ('_prisma_migrations','companies','service_plans','stores','users','sessions','password_reset_otps','sepay_intents','sepay_events') LOOP
         EXECUTE format('CREATE TABLE ${schema}.%I (LIKE public.%I INCLUDING ALL)', r.tablename,r.tablename);
       END LOOP;
       PERFORM public.bind_company_enums('${id}'::uuid);
