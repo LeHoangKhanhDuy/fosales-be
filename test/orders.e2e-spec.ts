@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { recipient, sepayFixture } from './sepay-fixture';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { DEFAULT_MEMBERSHIP } from '../src/modules/customers/membership.rules';
 import { createTestApp, TestClient, TestData } from './support';
@@ -36,6 +37,7 @@ interface Order {
   refundedTotal: number;
 }
 
+let webhook: ReturnType<typeof sepayFixture>['webhook'];
 let app: NestFastifyApplication;
 let data: TestData;
 let other: TestData;
@@ -121,6 +123,9 @@ beforeAll(async () => {
   manager = await signIn(data, 'manager');
   cashier = await signIn(data, 'cashier');
   outsider = await signIn(other, 'cashier');
+  const fixture = sepayFixture(app, data);
+  await fixture.enable();
+  webhook = fixture.webhook;
   await admin.call('put', '/membership', DEFAULT_MEMBERSHIP);
   pA = await makeProduct(50_000, 20, 30_000);
   pB = await makeProduct(20_000, 100);
@@ -135,6 +140,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  if (data) await sepayFixture(app, data).clear();
   await data?.cleanup();
   await other?.cleanup();
   await app?.close();
@@ -267,12 +273,24 @@ describe('Thanh toán', () => {
     );
 
   it('tiền mặt + chuyển khoản, trả dư bằng thẻ, tiền mặt thiếu', async () => {
+    expect((await pay([{ method: 'transfer', amount: 100000, confirmed: true }])).status).toBe(400);
+    expect(
+      (
+        await pay([
+          { method: 'transfer', amount: 50000 },
+          { method: 'ewallet', amount: 50000 },
+        ])
+      ).status,
+    ).toBe(400);
     const mixed = await pay([
       { method: 'cash', tendered: 60_000 },
-      { method: 'transfer', amount: 40_000, reference: 'FT1', confirmed: true },
+      { method: 'transfer', amount: 40_000 },
     ]);
     expect(mixed.status).toBe(201);
-    expect(mixed.body).toMatchObject({ status: 'completed', changeAmount: 0 });
+    expect(mixed.body).toMatchObject({ status: 'pending', changeAmount: 0 });
+    const { body: qr } = await cashier.call('get', '/payments/orders/' + mixed.body.id + '/qr');
+    expect(qr.amount).toBe(40000);
+    expect(await webhook(qr.paymentCode, qr.amount)).toBe(201);
     expect(
       mixed.body.payments.map((p: { method: string; amount: number }) => [p.method, p.amount]),
     ).toEqual([
@@ -280,6 +298,10 @@ describe('Thanh toán', () => {
       ['transfer', 40_000],
     ]);
 
+    const wallet = await pay([{ method: 'ewallet', amount: 100000 }]);
+    expect(wallet.body.status).toBe('pending');
+    const walletQr = await cashier.call('get', '/payments/orders/' + wallet.body.id + '/qr');
+    expect(await webhook(walletQr.body.paymentCode, 100000)).toBe(201);
     const change = await pay([
       { method: 'cash', tendered: 100_000 },
       { method: 'card', amount: 40_000 },
@@ -317,17 +339,71 @@ describe('Thanh toán', () => {
     });
     expect(await pointsOf(customerId)).toBe(points);
 
-    const confirmed = await act(cashier, `/orders/${res.body.id}/confirm-payment`, {
-      reference: 'FT999',
+    const qrPath = '/payments/orders/' + res.body.id + '/qr';
+    expect((await outsider.call('get', qrPath)).status).toBe(404);
+    const qr = await cashier.call('get', qrPath);
+    expect(qr.status).toBe(200);
+    expect(qr.body).toMatchObject({
+      amount: priced.body.totals.due,
+      paymentId: res.body.payments[0].id,
+      recipient,
     });
+    expect(qr.body.payload).toContain(qr.body.paymentCode);
+    expect(qr.body.payload).toContain(recipient.account);
+    expect(qr.body.payload).toContain(String(priced.body.totals.due));
+
+    const code = qr.body.paymentCode;
+    const amount = qr.body.amount;
+    expect(code).toMatch(/^FS[A-F0-9]{16}$/);
+    expect((await cashier.call('get', qrPath)).body.paymentCode).toBe(code);
+    expect((await act(cashier, '/orders/' + res.body.id + '/confirm-payment')).status).not.toBe(
+      200,
+    );
+    expect(await webhook(code, amount, {}, 'bad')).toBe(401);
+    expect(await webhook(code, amount, {}, undefined, -360)).toBe(401);
+    for (const extra of [
+      { id: 0 },
+      { accountNumber: '99999' },
+      { gateway: 'ACB' },
+      { transferType: 'out' },
+      { transferAmount: amount - 1 },
+      { transferAmount: amount + 1 },
+      { content: code + 'Z' },
+      { content: code + ' FSAAAAAAAAAAAAAAAA' },
+    ]) {
+      expect(await webhook(code, amount, extra)).toBe(201);
+    }
+    expect((await cashier.call('get', qrPath)).status).toBe(200);
+    const statusUrl = '/payments/orders/' + res.body.id + '/status';
+    expect((await cashier.call('get', statusUrl)).body).toMatchObject({
+      status: 'pending',
+      review: true,
+    });
+    expect((await outsider.call('get', statusUrl)).status).toBe(404);
+    const id = Date.now() + 1000000;
+    const results = await Promise.all([
+      webhook(code, amount, { id }),
+      webhook(code, amount, { id }),
+      webhook(code, amount),
+    ]);
+    expect(results).toEqual([201, 201, 201]);
+    expect((await cashier.call('get', statusUrl)).body.status).toBe('confirmed');
+    const events = await data.prisma.$queryRaw<
+      { status: string }[]
+    >`select status from public.sepay_events where code=${code} and amount=${amount}`;
+    expect(events.map((e) => e.status).sort()).toEqual(['already_paid', 'settled']);
+    const confirmed = await cashier.call('get', '/orders/' + res.body.id);
     expect(confirmed.status).toBe(200);
+    expect((await cashier.call('get', qrPath)).status).toBe(409);
     expect(confirmed.body).toMatchObject({
       status: 'completed',
       pointsEarned: priced.body.pointsToEarn,
     });
-    expect(confirmed.body.payments[0]).toMatchObject({ status: 'confirmed', reference: 'FT999' });
+    expect(confirmed.body.payments[0]).toMatchObject({
+      status: 'confirmed',
+      reference: expect.stringMatching(/^SePay /),
+    });
     expect(await pointsOf(customerId)).toBe(points + priced.body.pointsToEarn);
-    expect((await act(cashier, `/orders/${res.body.id}/confirm-payment`)).status).toBe(409);
   });
 
   it('trả bằng điểm', async () => {
@@ -385,11 +461,14 @@ describe('Hủy đơn', () => {
     expect((await act(outsider, `/orders/${res.body.id}/cancel`, { reason: 'x' })).status).toBe(
       404,
     );
+    const late = await cashier.call('get', '/payments/orders/' + res.body.id + '/qr');
     const cancelled = await act(cashier, `/orders/${res.body.id}/cancel`, {
       reason: 'Khách không chuyển khoản',
     });
     expect(cancelled.status).toBe(200);
     expect(cancelled.body.status).toBe('cancelled');
+    expect(await webhook(late.body.paymentCode, late.body.amount)).toBe(201);
+    expect((await cashier.call('get', '/orders/' + res.body.id)).body.status).toBe('cancelled');
     expect(await stockOf(pA)).toBe(stock);
     expect(await pointsOf(customerId)).toBe(points);
     expect((await manager.call('get', `/promotions/${voucher.id}`)).body.usedCount).toBe(0);
@@ -559,7 +638,8 @@ describe('Ca làm việc', () => {
       expect((await cashier.call('post', url + '/close', { ...draft, version: 4 })).status).toBe(
         409,
       );
-      await act(cashier, '/orders/' + sale.body.id + '/confirm-payment', { reference: 'SHIFT1' });
+      const qr = await cashier.call('get', '/payments/orders/' + sale.body.id + '/qr');
+      expect(await webhook(qr.body.paymentCode, 20000)).toBe(201);
       const closed = await manager.call('post', url + '/close', { ...draft, version: 5 });
       expect(closed.body).toMatchObject({ revenue: 20000, expected: 100000, handover: 0 });
       const next = await manager.call('post', '/shifts', { register: 'Quầy A' });

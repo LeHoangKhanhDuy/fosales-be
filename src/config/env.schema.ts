@@ -42,6 +42,13 @@ const origins = z
 export const envSchema = z
   .object({
     NODE_ENV: z.enum(['development', 'test', 'staging', 'production']),
+    VIETQR_BANKS_URL: z
+      .string()
+      .url()
+      .refine((value) => value.startsWith('https://'))
+      .default('https://api.vietqr.io/v2/banks'),
+    VIETQR_CACHE_TTL: z.coerce.number().int().positive().max(604800).default(86400),
+    VIETQR_TIMEOUT: z.coerce.number().int().positive().max(60000).default(10000),
     PORT: z.coerce.number().int().positive().default(3000),
     DATABASE_URL: z.string().min(1),
     JWT_SECRET: z

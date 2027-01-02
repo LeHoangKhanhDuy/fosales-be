@@ -1,3 +1,6 @@
+import { AppConfig } from '../../config/app-config';
+import { AppException } from '../../common/app-exception';
+import { createIntent, type Intent } from '../payments/sepay-intent';
 import { recordShiftActivity, touchOrderShift } from '../shifts/shift-accounting';
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
@@ -11,7 +14,7 @@ import { PointLedger } from '../customers/point-ledger.service';
 import { IdempotencyService } from '../idempotency/idempotency.service';
 import { VoucherService } from '../promotions/voucher.service';
 import { StockLedger } from '../stock/stock-ledger.service';
-import { ConfirmPaymentDto, CreateOrderDto } from './dto/order.dto';
+import { CreateOrderDto } from './dto/order.dto';
 import { lockOrder } from './order-access';
 import { OrderErrors } from './orders.errors';
 import { OrdersService } from './orders.service';
@@ -24,6 +27,7 @@ type Tx = Prisma.TransactionClient;
 @Injectable()
 export class OrderCommandsService {
   constructor(
+    private readonly config: AppConfig,
     private readonly prisma: PrismaService,
     private readonly pricing: PricingService,
     private readonly orders: OrdersService,
@@ -162,9 +166,17 @@ export class OrderCommandsService {
               },
             },
           },
-          select: { id: true },
+          select: {
+            id: true,
+            payments: {
+              where: { status: 'pending', method: { in: ['transfer', 'ewallet'] } },
+              select: { id: true, amount: true },
+            },
+          },
         });
-
+        const [qr] = order.payments;
+        if (qr)
+          await createIntent(tx, user.storeId, this.config.sepayStores[user.storeId], order.id, qr);
         if (delivery) await delivery.attach(tx, order.id);
         if (voucherApplied) {
           await this.vouchers.record(tx, {
@@ -211,82 +223,91 @@ export class OrderCommandsService {
     return this.orders.get(user, outcome.orderId);
   }
 
-  async confirmPayment(
-    user: AuthUser,
-    id: string,
-    dto: ConfirmPaymentDto,
-    key: string | undefined,
-    client: ClientInfo,
-    delivery = false,
-  ) {
-    if (!key) throw OrderErrors.idempotencyRequired();
+  async settleQr(tx: Tx, storeId: string, intent: Intent, reference: string) {
+    const id = intent.orderId;
+    const locked = await tx.$queryRaw<
+      { id: string }[]
+    >`SELECT id FROM orders WHERE id=${id}::uuid AND store_id=${storeId}::uuid FOR UPDATE`;
+    if (!locked.length) return 'missing_order';
+    const order = await tx.order.findUniqueOrThrow({ where: { id }, include: { payments: true } });
+    const payment = order.payments.find((p) => p.id === intent.paymentId);
+    if (order.status === 'cancelled') return 'cancelled';
+    if (
+      !payment ||
+      payment.amount !== intent.amount ||
+      !['transfer', 'ewallet'].includes(payment.method)
+    )
+      return 'invalid_payment';
+    if (order.status !== 'pending' || payment.status !== 'pending') return 'already_paid';
+    if (order.payments.some((p) => p.id !== payment.id && p.status !== 'confirmed'))
+      return 'invalid_payment';
+    if (order.shiftId) {
+      const touched = await tx.workShift.updateMany({
+        where: { id: order.shiftId, closedAt: null },
+        data: { version: { increment: 1 } },
+      });
+      if (!touched.count) return 'shift_closed';
+    }
+    const now = new Date();
+    await tx.orderPayment.update({
+      where: { id: payment.id },
+      data: { status: 'confirmed', confirmedAt: now, reference },
+    });
+    if (order.channel === 'delivery') {
+      await tx.order.update({ where: { id }, data: { paidTotal: order.total } });
+    } else {
+      await tx.order.update({ where: { id }, data: { status: 'completed', completedAt: now } });
+      await this.earn(tx, id, order.cashierId, now);
+    }
+    return 'settled';
+  }
+
+  async completeDelivery(user: AuthUser, id: string, key: string, client: ClientInfo) {
     const outcome = await this.prisma.$transaction(async (tx) => {
-      if (
-        await this.idempotency.claim(
-          tx,
-          user.id,
-          key,
-          delivery ? 'delivery.confirm' : 'order.confirm',
-        )
-      )
-        return null;
+      if (await this.idempotency.claim(tx, user.id, key, 'delivery.confirm')) return null;
       const order = await lockOrder(tx, user, id);
-      if ((order.channel === 'delivery') !== delivery)
+      if (
+        order.channel !== 'delivery' ||
+        order.storeId !== user.storeId ||
+        order.status !== 'pending'
+      )
         throw OrderErrors.invalidStatus(order.status);
-      if (order.status !== 'pending') throw OrderErrors.invalidStatus(order.status);
-      await touchOrderShift(tx, order.shiftId);
-      if (delivery) await finishDelivery(tx, id, user.storeId, 'completed');
-      const pending = order.payments.filter((p) => p.status === 'pending');
-      const target = dto.paymentId ? pending.find((p) => p.id === dto.paymentId) : pending[0];
-      if (!target) throw OrderErrors.noPendingPayment();
+      const [payment] = order.payments;
+      if (!payment || order.payments.length !== 1) throw OrderErrors.noPendingPayment();
       const now = new Date();
-      await tx.orderPayment.update({
-        where: { id: target.id },
+      if (payment.method === 'cash') {
+        await tx.orderPayment.update({
+          where: { id: payment.id },
+          data: { status: 'confirmed', confirmedAt: now, confirmedById: user.id },
+        });
+      } else if (payment.status !== 'confirmed') {
+        throw new AppException(409, 'SEPAY_PENDING', 'Chưa nhận được thanh toán qua SePay');
+      }
+      await finishDelivery(tx, id, user.storeId, 'completed');
+      await tx.order.update({
+        where: { id },
         data: {
-          status: 'confirmed',
-          confirmedAt: now,
-          confirmedById: user.id,
-          reference: dto.reference ?? target.reference,
+          status: 'completed',
+          completedAt: now,
+          paidTotal: order.total,
+          shiftId: await recordShiftActivity(tx, user.storeId, user.id),
         },
       });
-      const completed = pending.length === 1;
-      if (completed) {
-        await tx.order.update({
-          where: { id },
-          data: {
-            status: 'completed',
-            completedAt: now,
-            ...(delivery
-              ? {
-                  paidTotal: order.total,
-                  shiftId: await recordShiftActivity(tx, user.storeId, user.id),
-                }
-              : {}),
-          },
-        });
-        await this.earn(tx, id, user.id, now);
-      }
-      await this.idempotency.save(
-        tx,
-        user.id,
-        key,
-        delivery ? 'delivery.confirm' : 'order.confirm',
-        id,
-      );
+      await this.earn(tx, id, user.id, now);
+      await this.idempotency.save(tx, user.id, key, 'delivery.confirm', id);
       return {
         code: order.code,
-        paymentId: target.id,
-        method: target.method,
-        amount: target.amount,
-        completed,
+        paymentId: payment.id,
+        method: payment.method,
+        amount: payment.amount,
+        completed: true,
       };
     });
-    if (outcome) {
+    if (outcome)
       await this.audit.log('ORDER_PAYMENT_CONFIRMED', client, {
         userId: user.id,
         meta: { orderId: id, ...outcome },
       });
-    }
     return this.orders.get(user, id);
   }
 
@@ -315,6 +336,12 @@ export class OrderCommandsService {
           throw OrderErrors.invalidStatus(order.status);
         const now = new Date();
         await touchOrderShift(tx, order.shiftId);
+        if (
+          order.payments.some(
+            (p) => ['transfer', 'ewallet'].includes(p.method) && p.status === 'confirmed',
+          )
+        )
+          throw new AppException(409, 'QR_PAID', 'Đơn đã nhận tiền. Vui lòng thực hiện trả hàng.');
         const sameDay = vnDay(order.createdAt) === vnDay(now);
         const cancellable =
           order.status === 'pending' ||

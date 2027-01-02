@@ -208,6 +208,7 @@ model Company {
 model Store {
   deliveries Delivery[]
   drivers Driver[]
+  paymentSettings PaymentSettings?
   deliveryRate DeliveryRate?
   companyId String? @map("company_id") @db.Uuid
   company Company? @relation(fields: [companyId], references: [id], onDelete: Restrict)
@@ -1099,4 +1100,40 @@ model Delivery {
   updatedAt DateTime @updatedAt @map("updated_at")
   @@index([storeId,createdAt])
   @@map("deliveries")
+}
+
+model PaymentSettings {
+  storeId String @id @map("store_id") @db.Uuid
+  store Store @relation(fields:[storeId], references:[id], onDelete:Cascade, onUpdate:NoAction)
+  bin String
+  account String
+  holder String
+  greeting String
+  background String
+  @@map("payment_settings")
+}
+
+model SepayIntent {
+  code String @id
+  paymentId String @unique @map("payment_id") @db.Uuid
+  orderId String @unique @map("order_id") @db.Uuid
+  storeId String @map("store_id") @db.Uuid
+  bin String
+  account String
+  amount Int
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  @@map("sepay_intents")
+}
+
+model SepayEvent {
+  eventId BigInt @id @map("event_id")
+  storeId String @map("store_id") @db.Uuid
+  code String?
+  amount BigInt
+  reference String?
+  status String
+  settledPayment String? @unique @map("settled_payment") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  @@index([storeId,code])
+  @@map("sepay_events")
 }

@@ -54,7 +54,6 @@ export interface PaymentInput {
   amount?: number;
   tendered?: number;
   reference?: string | null;
-  confirmed?: boolean;
 }
 
 export interface PlannedPayment {
@@ -70,6 +69,9 @@ export function planPayments(due: number, inputs: PaymentInput[]) {
   if (new Set(methods).size !== methods.length) {
     throw OrderErrors.paymentInvalid('Mỗi phương thức thanh toán chỉ được nhập 1 lần');
   }
+  const qr = inputs.filter((p) => p.method === 'transfer' || p.method === 'ewallet');
+  if (qr.length > 1 || qr.some((p) => p.reference))
+    throw OrderErrors.paymentInvalid('Chỉ dùng một mã QR do hệ thống tạo');
   const cash = inputs.find((p) => p.method === 'cash');
   const others = inputs.filter((p) => p.method !== 'cash');
   for (const p of others) {
@@ -84,7 +86,7 @@ export function planPayments(due: number, inputs: PaymentInput[]) {
     amount: p.amount!,
     tendered: null,
     reference: p.reference ?? null,
-    status: p.method === 'card' || p.confirmed ? 'confirmed' : 'pending',
+    status: p.method === 'card' ? 'confirmed' : 'pending',
   }));
   let change = 0;
   let paid = nonCash;

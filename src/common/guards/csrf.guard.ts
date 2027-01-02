@@ -27,6 +27,7 @@ export class CsrfGuard implements CanActivate {
       context.getClass(),
     ]);
     const origin = requestOrigin(req);
+    if (skipCsrf && !origin && req.routeOptions.url === '/api/payments/sepay/:storeId') return true;
     if (origin ? !this.isTrustedOrigin(origin, req) : skipCsrf) throw Errors.originNotAllowed();
     if (skipCsrf) return true;
 

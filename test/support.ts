@@ -103,7 +103,9 @@ export async function createTestApp(
     throw new Error('E2E chỉ chạy với NODE_ENV=test (test/e2e.env)');
   const config = loadConfig();
   const moduleRef = await customize(Test.createTestingModule({ imports: [AppModule] })).compile();
-  const app = moduleRef.createNestApplication<NestFastifyApplication>(createAdapter(config));
+  const app = moduleRef.createNestApplication<NestFastifyApplication>(createAdapter(config), {
+    rawBody: true,
+  });
   await configureApp(app, config);
   await app.init();
   await app.getHttpAdapter().getInstance().ready();

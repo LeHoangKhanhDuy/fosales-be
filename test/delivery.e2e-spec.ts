@@ -1,3 +1,4 @@
+import { sepayFixture } from './sepay-fixture';
 import { randomUUID, createHmac } from 'node:crypto';
 import { createTestApp, TestClient, TestData } from './support';
 import { shippingFee } from '../src/modules/delivery/delivery-maps.service';
@@ -118,7 +119,23 @@ it('cách ly cửa hàng, nháp, báo phí, COD, chống ghi trùng, hoàn kho',
     expect(
       (await outside.call('patch', '/deliveries/' + dto.id, { status: 'cancelled' })).status,
     ).toBe(409);
+    const transferId = randomUUID();
+    const transfer = { ...body, id: transferId, version: 0, payment: 'transfer' };
+    expect((await cashier.call('post', '/deliveries', transfer)).status).toBe(409);
+    expect(await qty()).toBe(3);
+    const fixture = sepayFixture(app, data);
+    await fixture.enable();
+    const sale = await cashier.call('post', '/deliveries', transfer);
+    expect(sale.status).toBe(201);
+    expect((await step(transferId, 'delivering')).status).toBe(200);
+    expect((await step(transferId, 'completed')).body.code).toBe('SEPAY_PENDING');
+    const qr = await cashier.call('get', '/payments/orders/' + sale.body.id + '/qr');
+    expect(qr.body.amount).toBe(110000);
+    expect(await fixture.webhook(qr.body.paymentCode, 110000)).toBe(201);
+    expect((await step(transferId, 'cancelled')).status).toBe(409);
+    expect((await step(transferId, 'completed')).body.status).toBe('completed');
   } finally {
+    await sepayFixture(app, data).clear();
     await db.delivery.deleteMany({ where: { storeId } });
     await db.deliveryRate.deleteMany({ where: { storeId } });
     await db.driver.deleteMany({ where: { storeId } });

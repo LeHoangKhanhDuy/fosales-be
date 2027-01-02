@@ -25,6 +25,7 @@ import { StatisticsModule } from './modules/statistics/statistics.module';
 import { StoresModule } from './modules/stores/stores.module';
 import { CustomersModule } from './modules/customers/customers.module';
 import { DeliveryModule } from './modules/delivery/delivery.module';
+import { PaymentsModule } from './modules/payments/payments.module';
 import { OrdersModule } from './modules/orders/orders.module';
 import { PromotionsModule } from './modules/promotions/promotions.module';
 import { PurchasingModule } from './modules/purchasing/purchasing.module';
@@ -52,6 +53,7 @@ import { PrismaModule } from './prisma/prisma.module';
     CustomersModule,
     PromotionsModule,
     OrdersModule,
+    PaymentsModule,
     DeliveryModule,
     StatisticsModule,
     ShiftsModule,

@@ -9,7 +9,7 @@ BEGIN
     SELECT t.relname, col.attname
     FROM pg_class t JOIN pg_attribute col ON col.attrelid=t.oid
     WHERE t.relnamespace='public'::regnamespace AND t.relkind='r'
-      AND t.relname NOT IN ('_prisma_migrations','companies','service_plans','stores','users','sessions','password_reset_otps')
+      AND t.relname NOT IN ('_prisma_migrations','companies','service_plans','stores','users','sessions','password_reset_otps','sepay_intents','sepay_events')
       AND col.attnum>0 AND NOT col.attisdropped
   ) a
   WHERE NOT EXISTS (

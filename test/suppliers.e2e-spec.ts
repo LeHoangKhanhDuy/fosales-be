@@ -41,7 +41,7 @@ const input = (name: string, fields: Record<string, unknown> = {}) => ({
 const createSupplier = async (name: string, fields: Record<string, unknown> = {}) => {
   const res = await manager.call('post', '/suppliers', input(name, fields));
   expect(res.status).toBe(201);
-  return res.body as { id: string; code: string; summary: Record<string, unknown> };
+  return res.body as { id: string; code: string; categoryIds: string[]; summary: Record<string, unknown> };
 };
 
 const receipt = (supplierId: string, amount: number, daysAgo: number) =>
