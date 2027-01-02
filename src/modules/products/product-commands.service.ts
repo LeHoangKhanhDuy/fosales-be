@@ -1,3 +1,4 @@
+import { checkQuota } from '../../common/plan-quota';
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { AppException } from '../../common/app-exception';
@@ -52,6 +53,7 @@ export class ProductCommandsService {
         await this.assertReferences(tx, dto.categoryId, dto.unitId);
         const sku = requestedSku || (await this.nextSku(tx));
         const barcode = dto.barcode;
+        await checkQuota(tx, user.companyId, 'productLimit');
         const product = await tx.product.create({
           data: {
             ...fields,

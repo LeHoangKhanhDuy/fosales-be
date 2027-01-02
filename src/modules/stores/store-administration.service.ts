@@ -1,3 +1,4 @@
+import { checkQuota } from '../../common/plan-quota';
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type { AuthUser } from '../../common/auth-user';
@@ -82,10 +83,12 @@ export class StoreAdministrationService {
             taken ? 'Tên đăng nhập đã được sử dụng' : 'Số điện thoại đã được sử dụng',
           );
         }
+        await checkQuota(tx, companyId, 'storeLimit');
         const created = await tx.store.create({
           data: { name, code, address, phone, companyId },
           select: storeSelect,
         });
+        await checkQuota(tx, companyId, 'staffLimit');
         await tx.user.create({
           data: { name, username, phone, passwordHash, role: 'manager', storeId: created.id },
         });
@@ -188,6 +191,7 @@ export class StoreAdministrationService {
         if (sequence >= 10 ** digits)
           throw new ConflictException('Đã hết số thứ tự tài khoản cho tiền tố này');
         const username = prefix + String(sequence).padStart(digits, '0');
+        await checkQuota(tx, actor.companyId, 'staffLimit');
         return tx.user.create({
           data: { name, phone, role: 'cashier', storeId, username, passwordHash },
           select: staffSelect,

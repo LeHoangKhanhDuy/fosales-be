@@ -1,5 +1,11 @@
+import { planFeatures } from '../../common/plan-access';
+import { IsOptional } from 'class-validator';
+import { checkoutMethods } from '../payments/plan-methods';
 import { Transform } from 'class-transformer';
 import {
+  IsArray,
+  ArrayNotEmpty,
+  ArrayUnique,
   IsNotEmpty,
   IsString,
   IsBoolean,
@@ -18,6 +24,21 @@ import {
 import { TrimName } from '../catalog/dto/shared';
 
 export class PlanDto {
+  @ValidateIf((_, v) => v !== undefined)
+  @IsArray()
+  @ArrayUnique()
+  @IsIn(planFeatures, { each: true })
+  disabledFeatures?: string[];
+  @IsOptional() @IsInt() @Min(0) @Max(2147483647) storeLimit?: number | null;
+  @IsOptional() @IsInt() @Min(0) @Max(2147483647) staffLimit?: number | null;
+  @IsOptional() @IsInt() @Min(0) @Max(2147483647) productLimit?: number | null;
+  @IsOptional() @IsInt() @Min(0) @Max(2147483647) monthlyOrderLimit?: number | null;
+  @ValidateIf((_, value) => value !== undefined)
+  @IsArray()
+  @ArrayNotEmpty()
+  @ArrayUnique()
+  @IsIn(checkoutMethods, { each: true })
+  paymentMethods?: string[];
   @TrimName() @Length(1, 40) name!: string;
   @IsInt() @Min(0) @Max(2147483647) price!: number;
   @IsIn(['free', 'monthly', 'yearly']) billingCycle!: 'free' | 'monthly' | 'yearly';

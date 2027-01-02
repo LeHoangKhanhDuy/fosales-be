@@ -174,6 +174,12 @@ model ShiftEntry {
 }
 
 model ServicePlan {
+  disabledFeatures String[] @default([]) @map("disabled_features")
+  storeLimit Int? @map("store_limit")
+  staffLimit Int? @map("staff_limit")
+  productLimit Int? @map("product_limit")
+  monthlyOrderLimit Int? @map("monthly_order_limit")
+  paymentMethods String[] @default(["cash","transfer","card","ewallet"]) @map("payment_methods")
   id String @id @default(uuid()) @db.Uuid
   name String @unique @db.VarChar(40)
   price Int?

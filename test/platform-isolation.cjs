@@ -185,7 +185,7 @@ async function main() {
       await request('auth/me', managerSession, null, 401);
       await request('auth/login', null, { username: branchLogin.username, password: 'Other123' });
       assert.equal((await request('auth/me', s)).storeId, store.id);
-      clients.push({ s, store, id, data });
+      clients.push({ s, store, id, data,entry });
       await request('platform', s, null, 403);
       assert.equal((await request('stores', s)).length, 1);
       await request('products', s);
@@ -196,6 +196,58 @@ async function main() {
       await request('units', s, { name: 'Test' + i });
     }
     const [a, b] = clients;
+    const planEndpoint='platform/plans/'+plan.id;
+    const paymentMethods=['cash','transfer'];
+    await request(planEndpoint,root,{...planData,productLimit:1,staffLimit:1,storeLimit:1,disabledFeatures:['suggestions','purchasing']},200,'PATCH');
+    await request('purchase-orders',a.s,null,403);
+    await request('purchase-orders?receivingOnly=true',a.s);
+    for(const {s,entry} of clients){
+      const me=await request('auth/me',s);
+      assert.deepEqual(me.reachedLimits.sort(),['staffLimit','storeLimit']);
+      const results=await Promise.all(['9780306406164','9780306406171'].map(barcode=>app.inject({
+        method:'POST',url:'/api/products',headers:{origin:'http://localhost:5173',...s},payload:{...entry,name:'Item '+barcode,barcode}
+      })));
+      assert.deepEqual(results.map(r=>r.statusCode).sort(),[201,403]);
+      assert.equal(results.find(r=>r.statusCode===403).json().code,'PLAN_LIMIT');
+      const id=results.find(r=>r.statusCode===201).json().id;
+      await request('products/bulk-delete',s,{ids:[id]},200);
+    }
+    await request(planEndpoint,root,{...planData,disabledFeatures:[],staffLimit:null,storeLimit:null,productLimit:null},200,'PATCH');
+    await request(planEndpoint,root,{...planData,disabledFeatures:['unknown']},400,'PATCH');
+    await request(planEndpoint,root,{...planData,productLimit:-1},400,'PATCH');
+    await request(planEndpoint,root,{...planData,disabledFeatures:['delivery','promotions','reports'],monthlyOrderLimit:0},200,'PATCH');
+    for(const {s} of clients){
+      const me=await request('auth/me',s);
+      assert.ok(me.reachedLimits.includes('monthlyOrderLimit'));
+      for(const url of ['deliveries/drivers','statistics/revenue','promotions']){
+        assert.equal((await request(url,s,null,403)).code,'FEATURE_DISABLED');
+      }
+      const result=await request('orders',{...s,'idempotency-key':require('node:crypto').randomUUID()},{
+        items:[{productId:require('node:crypto').randomUUID(),quantity:1}],
+        payments:[{method:'cash',tendered:1000}],expectedTotal:1000
+      },403);
+      assert.equal(result.code,'PLAN_LIMIT');
+    }
+    await request(planEndpoint,root,{...planData,disabledFeatures:[],monthlyOrderLimit:null},200,'PATCH');
+    assert.equal(plan.paymentMethods.length,4);
+    for(const invalid of [[],['invalid'],['cash','cash']]){
+      await request(planEndpoint,root,{...planData,paymentMethods:invalid},400,'PATCH');
+    }
+    await request(planEndpoint,root,{...planData,paymentMethods},200,'PATCH');
+    for(const {s} of clients){
+      assert.deepEqual((await request('stores/current/payment',s)).paymentMethods,paymentMethods);
+      for(const method of ['card','ewallet']){
+        const blocked=await request('orders',{...s,'idempotency-key':require('node:crypto').randomUUID()},{
+          items:[{productId:require('node:crypto').randomUUID(),quantity:1}],
+          payments:[{method:'cash',tendered:1000},{method,amount:1000}],expectedTotal:2000
+        },403);
+        assert.equal(blocked.code,'PLAN_PAYMENT_DISABLED');
+      }
+    }
+    await request(planEndpoint,root,{...planData,paymentMethods:['cash'],disabledFeatures:['display']},200,'PATCH');
+    assert.equal((await request('auth/me',a.s)).qrEnabled,false);
+    await request('payments/banks',a.s,null,403);
+    await request(planEndpoint,root,{...planData,paymentMethods,disabledFeatures:[]},200,'PATCH');
     const paymentPath = 'stores/current/payment';
     const settings = { bin: '970436', account: '123456789', holder: 'QA', greeting: '', background: '' };
     await request(paymentPath, a.s, { ...settings, bin: 'bad' }, 400, 'PATCH');

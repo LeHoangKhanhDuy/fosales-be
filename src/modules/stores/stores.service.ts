@@ -1,3 +1,5 @@
+import { hasQr } from '../../common/plan-access';
+import { storeMethods } from '../payments/plan-methods';
 import { AppConfig } from '../../config/app-config';
 import { matchesStore, freeBins } from '../../config/sepay';
 import { PaymentSettingsDto } from './dto/payment-settings.dto';
@@ -64,6 +66,7 @@ export class StoresService {
     return {
       ...store,
       storeId,
+      paymentMethods: await storeMethods(this.prisma, storeId),
       sepayReady: matchesStore(this.config.sepayStores[storeId], store.paymentSettings),
     };
   }
@@ -75,7 +78,18 @@ export class StoresService {
     storeId = user.storeId,
   ) {
     if (user.role !== 'admin') throw Errors.forbidden();
-    await this.payment(user, storeId);
+    const current = await this.payment(user, storeId);
+    if (!hasQr(current.paymentMethods)) throw Errors.forbidden();
+    if (
+      user.disabledFeatures?.includes('display') &&
+      (dto.greeting !== (current.paymentSettings?.greeting ?? '') ||
+        dto.background !== (current.paymentSettings?.background ?? ''))
+    )
+      throw new AppException(
+        403,
+        'FEATURE_DISABLED',
+        'Gói dịch vụ chưa hỗ trợ cấu hình màn hình khách hàng',
+      );
     if (!freeBins.has(dto.bin))
       throw new AppException(400, 'BANK_UNSUPPORTED', 'Ngân hàng ngoài gói SePay Free');
     const data = { ...dto, holder: dto.holder.trim() };

@@ -1,3 +1,5 @@
+import { checkQuota } from '../../common/plan-quota';
+import { checkMethods } from '../payments/plan-methods';
 import { AppConfig } from '../../config/app-config';
 import { AppException } from '../../common/app-exception';
 import { createIntent, type Intent } from '../payments/sepay-intent';
@@ -41,7 +43,11 @@ export class OrderCommandsService {
 
   quote(user: AuthUser, dto: Omit<CreateOrderDto, 'payments' | 'note' | 'expectedTotal'>) {
     return this.pricing
-      .price(this.prisma, { ...dto, storeId: user.storeId }, { strict: false })
+      .price(
+        this.prisma,
+        { ...dto, disabledFeatures: user.disabledFeatures, storeId: user.storeId },
+        { strict: false },
+      )
       .then(toQuote);
   }
 
@@ -62,9 +68,15 @@ export class OrderCommandsService {
           delivery ? 'delivery.create' : 'order.create',
         );
         if (replayed) return { orderId: replayed, replayed: true as const };
+        await checkQuota(tx, user.companyId, 'monthlyOrderLimit');
+        await checkMethods(
+          tx,
+          user.storeId,
+          delivery ? [delivery.method] : dto.payments.map((p) => p.method),
+        );
         const priced = await this.pricing.price(
           tx,
-          { ...dto, storeId: user.storeId },
+          { ...dto, disabledFeatures: user.disabledFeatures, storeId: user.storeId },
           { strict: true },
         );
         if (dto.expectedTotal !== priced.totals.total)
@@ -102,7 +114,10 @@ export class OrderCommandsService {
             cashierId: user.id,
             channel: delivery ? 'delivery' : 'pos',
             shippingFee: delivery?.fee ?? 0,
-            shiftId: delivery ? null : await recordShiftActivity(tx, user.storeId, user.id),
+            shiftId:
+              delivery || user.disabledFeatures?.includes('shifts')
+                ? null
+                : await recordShiftActivity(tx, user.storeId, user.id),
             customerId: customer?.id ?? null,
             status,
             subtotal: totals.subtotal,
@@ -470,12 +485,19 @@ export class OrderCommandsService {
     const order = await tx.order.findUniqueOrThrow({
       where: { id: orderId },
       select: {
+        storeId: true,
         code: true,
         total: true,
         pointsDiscount: true,
         customer: { select: { id: true, status: true } },
       },
     });
+    if (order.customer) {
+      const [plan] = await tx.$queryRaw<
+        { off: boolean }[]
+      >`SELECT 'membership'=ANY(p.disabled_features) AS off FROM public.stores s JOIN public.companies c ON c.id=s.company_id JOIN public.service_plans p ON p.name=c.plan WHERE s.id=${order.storeId}::uuid`;
+      if (plan?.off) return;
+    }
     if (!order.customer || order.customer.status !== 'active') return;
     const { earned } = await this.membership.applyOrder(tx, {
       customerId: order.customer.id,

@@ -19,6 +19,7 @@ import { allocateDiscounts } from './orders.utils';
 type Client = Prisma.TransactionClient | PrismaService;
 
 export interface PriceInput {
+  disabledFeatures?: string[];
   storeId: string;
   items: { productId: string; quantity: number }[];
   customerId?: string | null;
@@ -99,7 +100,10 @@ export class PricingService {
       })
       .map((i) => i.productId);
     if (invalid.length) throw OrderErrors.productInvalid(invalid);
-    const promos = autoPromos.filter((p) => !isUsedUp(p));
+    const loyalty = !input.disabledFeatures?.includes('membership');
+    const promos = input.disabledFeatures?.includes('promotions')
+      ? []
+      : autoPromos.filter((p) => !isUsedUp(p));
 
     const lines = items.map(({ productId, quantity }) => {
       const p = byId.get(productId)!;
@@ -168,7 +172,7 @@ export class PricingService {
     let voucher: PromotionRow | null = null;
     let voucherRaw = 0;
     let voucherIssue: string | null = null;
-    if (input.voucherCode?.trim()) {
+    if (!input.disabledFeatures?.includes('promotions') && input.voucherCode?.trim()) {
       try {
         const row = await this.vouchers.resolve(
           client,
@@ -192,7 +196,7 @@ export class PricingService {
     }
 
     const orderDiscount = order?.amount ?? 0;
-    const tier = customer ? tierSetting(settings, customer.tier) : null;
+    const tier = loyalty && customer ? tierSetting(settings, customer.tier) : null;
     const memberDiscount =
       tier && tier.discountPercent > 0 && lines.length
         ? calcDiscount(afterItems - orderDiscount, 'percent', tier.discountPercent)
@@ -204,9 +208,8 @@ export class PricingService {
     const total = subtotal - productDiscount - orderDiscount - memberDiscount - voucherDiscount;
 
     const redeemPoints = input.redeemPoints ?? 0;
-    const maxRedeemPoints = customer
-      ? Math.min(customer.points, Math.floor(total / settings.pointValue))
-      : 0;
+    const maxRedeemPoints =
+      loyalty && customer ? Math.min(customer.points, Math.floor(total / settings.pointValue)) : 0;
     if (redeemPoints > 0) {
       if (!customer) throw OrderErrors.pointsNeedCustomer();
       if (redeemPoints > customer.points) throw CustomerErrors.pointsInsufficient(customer.points);
@@ -301,7 +304,7 @@ export class PricingService {
       redeemPoints,
       pointValue: settings.pointValue,
       maxRedeemPoints,
-      pointsToEarn: customer ? earnedPoints(settings, customer.tier, due) : 0,
+      pointsToEarn: loyalty && customer ? earnedPoints(settings, customer.tier, due) : 0,
       stockWarnings: pricedLines
         .filter((l) => l.quantity > l.stock)
         .map((l) => ({ productId: l.productId, requested: l.quantity, available: l.stock })),

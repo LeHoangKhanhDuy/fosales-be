@@ -1,3 +1,4 @@
+import { planAccess } from '../../common/plan-quota';
 import { Injectable } from '@nestjs/common';
 import type { User } from '@prisma/client';
 import type { FastifyReply } from 'fastify';
@@ -79,7 +80,6 @@ export class AuthService {
     const outcome = await this.sessions.rotate(refreshToken, client);
     if (outcome.status === 'ok') {
       const { session, user } = outcome;
-      if (user.role !== 'super_admin') await companyScope(this.db, user.storeId, user.id);
       return this.respond(user, session.id, outcome.refreshToken, session.remember, reply);
     }
     this.cookies.clear(reply);
@@ -120,7 +120,13 @@ export class AuthService {
   async me(user: AuthUser): Promise<PublicUser> {
     const account = await this.users.findById(user.id);
     if (!account) throw Errors.unauthenticated();
-    return toPublicUser(account);
+    return this.withPlan(account);
+  }
+
+  private async withPlan(user: User) {
+    const scope =
+      user.role === 'super_admin' ? null : await companyScope(this.db, user.storeId, user.id);
+    return { ...toPublicUser(user), ...(await planAccess(this.db, scope)) };
   }
 
   listSessions(user: AuthUser) {
@@ -174,9 +180,14 @@ export class AuthService {
     remember: boolean,
     reply: FastifyReply,
   ): Promise<AuthResult> {
+    const account=await this.withPlan(user);
     const access = await this.tokens.signAccess(user, sid);
     const csrfToken = this.tokens.createCsrfToken();
     this.cookies.set(reply, { accessToken: access.token, refreshToken, csrfToken, remember });
-    return { user: toPublicUser(user), expiresAt: access.expiresAt.toISOString(), csrfToken };
+    return {
+      user:account,
+      expiresAt: access.expiresAt.toISOString(),
+      csrfToken,
+    };
   }
 }

@@ -1,3 +1,4 @@
+import { checkMethods } from '../payments/plan-methods';
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type { AuthUser } from '../../common/auth-user';
@@ -107,6 +108,7 @@ export class DeliveryService {
     link?: { orderId: string; meters: number; fee: number },
   ) {
     const { id, version, driverId, name, phone, address, note, channel, payment, items } = dto;
+    if (!link) await checkMethods(tx, storeId, [payment]);
     if (driverId) {
       const [driver] = await tx.$queryRaw<
         { id: string }[]

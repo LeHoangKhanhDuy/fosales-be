@@ -24,7 +24,11 @@ export class VoucherOptionsController {
   async available(@CurrentUser() user: AuthUser, @Body() { items, customerId }: QuoteDto) {
     const now = new Date();
     const [cart, rows] = await Promise.all([
-      this.pricing.price(this.db, { storeId: user.storeId, items, customerId }, { strict: false }),
+      this.pricing.price(
+        this.db,
+        { disabledFeatures: user.disabledFeatures, storeId: user.storeId, items, customerId },
+        { strict: false },
+      ),
       this.db.promotion.findMany({
         where: {
           kind: 'voucher',

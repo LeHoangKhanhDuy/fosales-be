@@ -1,3 +1,4 @@
+import { checkAccess, hasQr } from '../plan-access';
 import '@fastify/cookie';
 import '../auth-user';
 import { CanActivate, ExecutionContext, Injectable } from '@nestjs/common';
@@ -42,7 +43,7 @@ export class JwtAuthGuard implements CanActivate {
     const platform = state.role === 'super_admin';
     if (platform && !/^\/(api\/)?(auth|platform)(\/|$)/.test(req.routeOptions.url ?? ''))
       throw Errors.forbidden();
-    const companyId = platform ? null : await companyScope(this.db, state.storeId, state.userId);
+    const scope = platform ? null : await companyScope(this.db, state.storeId, state.userId);
     if (
       !platform &&
       !state.storeId &&
@@ -51,11 +52,19 @@ export class JwtAuthGuard implements CanActivate {
       )
     )
       throw Errors.forbidden();
+    const disabledFeatures = scope?.servicePlan.disabledFeatures ?? [];
+    if (
+      !hasQr(scope?.servicePlan.paymentMethods) &&
+      /\/payments\/banks$/.test(req.routeOptions.url ?? '')
+    )
+      throw Errors.forbidden();
+    checkAccess(disabledFeatures, req.routeOptions.url ?? '', req.method, req.body, req.query);
     req.user = {
       id: payload.sub,
       role: state.role,
       storeId: state.storeId ?? '',
-      companyId,
+      companyId: scope?.id ?? null,
+      disabledFeatures,
       sid: payload.sid,
     };
     return true;

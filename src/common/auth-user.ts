@@ -5,6 +5,7 @@ export interface AuthUser {
   role: Role;
   storeId: string;
   companyId?: string | null;
+  disabledFeatures?: string[];
   sid: string;
 }
 

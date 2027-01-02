@@ -1,3 +1,4 @@
+import { checkQuota } from '../../common/plan-quota';
 import { SessionCacheService } from '../auth/session-cache.service';
 import {
   BadRequestException,
@@ -201,6 +202,7 @@ export class PlatformService {
     };
     return this.write(async (tx) => {
       if (id) return tx.store.update({ where: { id, companyId }, data, select: { id: true } });
+      await checkQuota(tx, companyId, 'storeLimit');
       const store = await tx.store.create({ data: { ...data, companyId }, select: { id: true } });
       await tx.user.updateMany({
         where: { managedCompany: { id: companyId }, role: 'admin', storeId: null },
